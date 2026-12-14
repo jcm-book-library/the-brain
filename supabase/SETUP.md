@@ -164,3 +164,17 @@ With this on, a save on your phone shows on the laptop within a second or two, w
 4. Reload The Brain. When live sync is on, the green dot next to "Supabase ·" gets a soft ring; hover it to see "Live sync on".
 
 Before you run it, the app works exactly as it does now, just without the ring. It also reloads by itself when you come back to the tab after a minute or more away.
+
+## Life Hub, drop 1 (Supabase, 1 minute)
+
+Adds the few columns the new Life Hub page needs for Notes and Calendar. The Brain carries on exactly as before: it never reads or writes these columns, and Check and Copy Supabase → Sheet ignore them.
+
+1. Open https://supabase.com/dashboard and click **jcm-apps** (restore it first if it's paused, see the top of this page).
+2. Left sidebar: **SQL Editor**, then **+ New query**.
+3. Open [`06-life-hub-drop1.sql`](06-life-hub-drop1.sql) on GitHub, click **Copy raw file**, paste it into the editor and click **Run**. You should see "Success. No rows returned".
+4. Nothing else to do: the `brain` schema is already exposed and the access rules don't change.
+
+Safe to run again. What it adds:
+
+- `notes`: `status` (empty = Inbox, `kept`, `sent`, `gone`), `kept_as` (Ideas, Reminder or Save for later), `sent_to` (where a sent note went) and `sorted_at`.
+- `plan`: `people`, the person ids attached to a calendar item.
