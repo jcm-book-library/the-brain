@@ -41,17 +41,23 @@ People: **Groups** is a comma-separated list (for example `IV, HFP`). **Links** 
 
 Keep the column order. Rows can be added, edited or sorted by hand in the sheet; the page finds rows by ID.
 
+## Life Hub
+
+`hub.html` (live at https://jcm-book-library.github.io/the-brain/hub.html once merged) is the new everyday app, built on the same Supabase data and sign-in. `hub.html#add` is the phone quick-add page: add it to the home screen. Run `supabase/06-life-hub-drop1.sql` once first (see `supabase/SETUP.md`).
+
 ## Testing
-Three suites run the page in headless Chromium against fakes. Each takes a directory for its screenshots, and all three should pass before every push:
+Four suites run the pages in headless Chromium against fakes. Each takes a directory for its screenshots, and all four should pass before every push:
 
 ```
 NODE_PATH=$(npm root -g) node tools/test.js /tmp/shots
 NODE_PATH=$(npm root -g) node tools/test-supabase.js /tmp/shots
 NODE_PATH=$(npm root -g) node tools/test-copyback.js /tmp/shots
+NODE_PATH=$(npm root -g) node tools/test-hub.js /tmp/shots
 ```
 
 - `tools/test.js`: the whole app in Sheets mode, against a fake in-memory Sheets API.
 - `tools/test-supabase.js`: the app in Supabase mode, against a fake Supabase.
 - `tools/test-copyback.js`: the Supabase to Sheet copy (preview, backups, cell-level writes, read-back).
+- `tools/test-hub.js`: the Life Hub page (sign-in, Today, Notes inbox and sorting, Calendar, quick-add, phone widths), against a fake Supabase.
 
 `test.js` can be pinned to a date to check weekday, month-end and year-end behaviour: `BRAIN_TEST_DATE=2026-12-31 NODE_PATH=$(npm root -g) node tools/test.js /tmp/shots`. Without it, the tests use today's date.
