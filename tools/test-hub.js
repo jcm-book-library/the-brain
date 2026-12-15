@@ -184,7 +184,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.locator('.note').filter({ hasText: 'Book the car service' }).locator('[data-send]').click();
     await page.waitForSelector('#sendForm');
     check('send to Calendar: form prefilled with the note', await page.inputValue('#sendForm [name=title]') === 'Book the car service');
-    await page.fill('#sendForm [name=date]', add(9)); await page.fill('#sendForm [name=time]', '9am'); await page.check('#sendForm [name=star]');
+    await page.fill('#sendForm [name=date]', add(9)); await page.fill('#sendForm [name=time]', '9am'); await page.selectOption('#sendForm [name=kind]', 'Event');
     await page.click('#sendForm button.btn');
     await page.waitForFunction(() => /Calendar,/.test((document.querySelector('section[aria-label="Just moved"]') || {}).textContent || ''));
     const ws = writes(w), pp = ws[ws.length - 2], np = ws[ws.length - 1];
@@ -207,21 +207,78 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.screenshot({ path: path.join(OUT, 'shot-hub-notes-kept.png'), fullPage: true });
   } });
 
+  await scenario(b, 'holidays', { url: 'https://brain.test/hub.html#calendar', run: async (page) => {
+    await page.waitForSelector('.wk');
+    const h = await page.evaluate(() => [holidays(2026), holidays(2027)]);
+    check('holidays 2026: Labour Day, Easter, King\'s Birthday, Cup Day, Christmas with Boxing Day moved', h[0]['2026-03-09'] === 'Labour Day' && h[0]['2026-04-03'] === 'Good Friday' && h[0]['2026-04-06'] === 'Easter Monday' && h[0]['2026-06-08'] === 'King’s Birthday' && h[0]['2026-11-03'] === 'Melbourne Cup' && h[0]['2026-12-25'] === 'Christmas Day' && h[0]['2026-12-28'] === 'Boxing Day (obs.)', h[0]);
+    check('holidays 2027: Australia Day, Easter, Cup Day, both Christmas days moved', h[1]['2027-01-26'] === 'Australia Day' && h[1]['2027-03-26'] === 'Good Friday' && h[1]['2027-03-29'] === 'Easter Monday' && h[1]['2027-03-08'] === 'Labour Day' && h[1]['2027-11-02'] === 'Melbourne Cup' && h[1]['2027-12-27'] === 'Christmas (obs.)' && h[1]['2027-12-28'] === 'Boxing Day (obs.)', h[1]);
+  } });
+
   await scenario(b, 'calendar', { url: 'https://brain.test/hub.html#calendar', run: async (page, w) => {
-    await page.waitForSelector('.cday');
-    check('calendar: dentist listed', (await page.locator('main').innerText()).includes('Dentist'));
-    await page.click('[data-caladd]'); await page.fill('#calAdd [name=title]', 'Haircut'); await page.fill('#calAdd [name=date]', add(1)); await page.click('#calAdd button.btn');
-    await page.waitForFunction(() => /Haircut/.test(document.querySelector('main').textContent) && !document.getElementById('calAdd'));
-    check('calendar: add POSTs a plan row', writes(w).pop().body[0].title === 'Haircut');
-    await page.locator('[data-caledit]').filter({ hasText: 'Dentist' }).click();
+    await page.waitForSelector('.wk.open');
+    check('weeks: four weeks, the one with today open', await page.locator('.wk').count() === 4 && await page.locator('.wk.open .cell.now').count() === 1);
+    const open = await page.locator('.wk.open').innerText();
+    check('weeks: open week shows items, birthday and routines', open.includes('Morning walk') && open.includes('Dentist, 3pm') && open.includes('Sam turns'), open);
+    check('weeks: closed weeks show dots', await page.locator('.wk:not(.open) .dots i').count() > 0);
+    check('add panel beside the weeks at desktop width', await page.evaluate(() => { const a = document.querySelector('.calmain').getBoundingClientRect(), p = document.querySelector('.calpanel').getBoundingClientRect(); return p.left >= a.right && Math.abs(p.top - a.top) < 4; }));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-weeks.png'), fullPage: true });
+
+    const g0 = gets(w);
+    await page.locator(`[data-addon="${add(2)}"]`).click();
+    check('tap a day: the panel takes that date', await page.inputValue('#calAdd [name=date]') === add(2));
+    check('clash line names what else is on', /On that day: Dentist/.test(await page.locator('#calAdd [data-clash]').innerText()), await page.locator('#calAdd [data-clash]').innerText());
+    await page.fill('#calAdd [name=title]', 'Lunch'); await page.fill('#calAdd [name=time]', '12:30pm'); await page.selectOption('#calAdd [name=kind]', 'Catch-up');
+    await page.fill('#calAdd [name=who]', 'Sam'); await page.press('#calAdd [name=who]', 'Enter');
+    check('people: Sam attached as a chip', (await page.locator('#calAdd .pchips').innerText()).includes('Sam'));
+    await page.click('#calAdd button.btn');
+    await page.waitForFunction(() => /Lunch, 12:30pm · Sam/.test(document.querySelector('.wk.open').textContent));
+    let c = writes(w).pop();
+    check('add: POST with kind fields and people ids', c.method === 'POST' && c.body[0].title === 'Lunch' && c.body[0].time === '12:30' && c.body[0].type === 'Catch up' && c.body[0].category === 'Social' && c.body[0].people === 'p1' && c.body[0].date === add(2), c.body);
+
+    await page.locator('[data-calitem]').filter({ hasText: 'Dentist' }).click();
+    await page.waitForSelector('#calEdit');
+    check('edit: panel holds the item', await page.inputValue('#calEdit [name=title]') === 'Dentist');
     await page.fill('#calEdit [name=title]', 'Dentist (moved)'); await page.click('#calEdit button.btn');
-    await page.waitForFunction(() => /Dentist \(moved\)/.test(document.querySelector('main').textContent));
-    const e = writes(w).pop();
-    check('calendar: edit PATCHes that row', e.method === 'PATCH' && e.body.title === 'Dentist (moved)' && /row_id=eq\.3$/.test(e.query), e);
+    await page.waitForFunction(() => /Dentist \(moved\)/.test(document.querySelector('.wk.open').textContent));
+    c = writes(w).pop();
+    check('edit: PATCH that row, kind unchanged so type and category untouched', c.method === 'PATCH' && /row_id=eq\.3$/.test(c.query) && c.body.title === 'Dentist (moved)' && !('type' in c.body) && !('category' in c.body), c);
+    await page.locator('[data-calitem]').filter({ hasText: 'Morning walk' }).click();
+    await page.selectOption('#calEdit [name=kind]', 'Event'); await page.click('#calEdit button.btn');
+    await page.waitForFunction(() => /★ Morning walk/.test(document.querySelector('.wk.open').textContent));
+    c = writes(w).pop();
+    check('edit: kind Event keeps the type and adds ★', c.body.type === 'Routine ★' && c.body.category === 'Fitness', c.body);
     page.once('dialog', d => d.accept());
-    await page.locator('[data-caledit]').filter({ hasText: 'Haircut' }).click(); await page.click('[data-caldel]');
-    await page.waitForFunction(() => !/Haircut/.test(document.querySelector('main').textContent));
-    check('calendar: delete removes one row', writes(w).pop().method === 'DELETE' && !w.sb.plan.some(p => p.title === 'Haircut'));
+    await page.locator('[data-calitem]').filter({ hasText: 'Lunch' }).click(); await page.click('[data-caldel]');
+    await page.waitForFunction(() => !/Lunch/.test(document.querySelector('.wk.open').textContent));
+    check('delete removes one row', writes(w).pop().method === 'DELETE' && !w.sb.plan.some(p => p.title === 'Lunch'));
+    check('calendar: no reload after saves', gets(w) === g0, [g0, gets(w)]);
+
+    await page.click('[data-calmove="28"]');
+    check('later: moves four weeks, back-to-this-week shows', /From/.test(await page.locator('.calmain .head').innerText()) && await page.locator('[data-calmove="0"]').count() === 1);
+    await page.click('[data-calmove="0"]'); await page.waitForSelector('.wk.open .cell.now');
+
+    await page.click('[data-calview="months"]'); await page.waitForSelector('.months');
+    const m = await page.locator('.months').innerText();
+    check('months: five lanes with the trip, concert, birthday', /Away[\s\S]*Events[\s\S]*Birthdays[\s\S]*Pay days[\s\S]*Holidays/.test(m) && m.includes('Overseas trip') && m.includes('Concert') && m.includes('Sam turns'), m);
+    check('months: trip drawn as a bar', await page.locator('.lane .mark.bar').count() === 1);
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-months.png'), fullPage: true });
+    await page.locator('.mbands button').nth(3).click(); await page.waitForSelector('.wk.open');
+    check('months: a band opens that week in Weeks', /From/.test(await page.locator('.calmain .head').innerText()));
+
+    await page.click('[data-calview="year"]'); await page.waitForSelector('.year svg');
+    const y = today.getFullYear(), n = Math.round((Date.UTC(y + 2, 0, 1) - Date.UTC(y, 0, 1)) / 864e5);
+    check('year: a dot for every day of this year and next', await page.locator('.year svg circle').count() === n + 1, await page.locator('.year svg circle').count());
+    check('year: ★ events labelled', (await page.locator('.year svg').innerHTML()).includes('Concert'));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-year.png'), fullPage: true });
+    await page.locator('.jumps .chip').nth(2).click(); await page.waitForSelector('.wk.open');
+    check('year: a month opens in Weeks', true);
+  } });
+
+  await scenario(b, 'calendar search jump', { url: 'https://brain.test/hub.html', run: async (page) => {
+    await ready(page);
+    await page.fill('#q', 'concert'); await page.waitForSelector('a.row.link'); await page.click('a.row.link');
+    await page.waitForSelector('.wk.open');
+    check('search result opens its week in Weeks', (await page.locator('.wk.open').innerText()).includes('Concert'));
   } });
 
   await scenario(b, 'search', { run: async (page) => {
@@ -265,6 +322,15 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
       await page.click('[data-mode="log"]'); await page.waitForSelector('#logForm');
       check('quick add: day log form, no horizontal scroll', await noScroll(page));
       await page.screenshot({ path: path.join(OUT, 'shot-hub-add-390.png'), fullPage: true });
+    } });
+    await scenario(b, 'phone calendar', { vp, url: 'https://brain.test/hub.html#calendar', run: async (page) => {
+      await page.waitForSelector('.wk.open');
+      check('phone: Calendar weeks have no horizontal scroll', await noScroll(page));
+      check('phone: add panel hidden until Add', await page.locator('.calpanel').isHidden());
+      await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-390.png'), fullPage: true });
+      await page.click('[data-calpanel]'); await page.waitForSelector('#calAdd');
+      check('phone: Add opens the panel, no horizontal scroll', await noScroll(page));
+      for (const v of ['months', 'year']) { await page.click(`[data-calview="${v}"]`); await page.waitForTimeout(100); check('phone: ' + v + ' has no horizontal scroll', await noScroll(page)); }
     } });
     await scenario(b, 'phone notes', { vp, url: 'https://brain.test/hub.html#notes', run: async (page) => {
       await page.waitForSelector('.note'); await page.locator('[data-send]').first().click(); await page.waitForSelector('#sendForm');

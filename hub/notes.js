@@ -8,7 +8,7 @@ const noteAge = d => { if (!d) return ''; const n = dayDiff(d, todayIso()); retu
 const byNew = (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.row_id - a.row_id;
 
 views.notes = {
-  tables: ['notes'],
+  tables: ['notes', 'plan', 'people'],
   draw(main) {
     const all = hub.rows.notes || [], inbox = all.filter(n => !n.status).sort(byNew);
     const tab = (k, label) => `<button type="button" role="tab" class="seg${notesUi.tab === k ? ' on' : ''}" aria-selected="${notesUi.tab === k}" data-ntab="${k}">${label}</button>`;

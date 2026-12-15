@@ -1,38 +1,110 @@
 /* Life Hub: the front page (Today) and the phone quick-add page (#add). */
 'use strict';
 
-const TAG_CLASS = { Event: 'ev', Away: 'away', Pay: 'pay', Birthday: 'bday', Fitness: 'fit', Work: 'work', Home: 'home', Social: 'soc', Sport: 'sport', Other: 'oth', Routine: 'fit' };
-const tagOf = p => hasStar(p.type) ? 'Event' : plainType(p.type) === 'Travel' ? 'Away' : (p.category || 'Other');
+const TAG_CLASS = { Event: 'ev', Away: 'away', Pay: 'pay', Birthday: 'bday', Holiday: 'hol', 'Catch-up': 'soc', Fitness: 'fit', Work: 'work', Home: 'home', Social: 'soc', Sport: 'sport', Other: 'oth', Routine: 'fit' };
+const tagOf = p => kindOf(p);
 const tagHtml = t => `<span class="tag t-${TAG_CLASS[t] || 'oth'}">${esc(t)}</span>`;
 const longDate = d => fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
 const awayWord = n => n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n + ' days';
 
 /* Birthdays and paydays on one day, as plain entries for the day lists. */
 function extrasOn(d) {
-  const out = [];
+  const out = [], hol = holidayOn(d);
+  if (hol) out.push({ label: hol, tag: 'Holiday' });
   (hub.rows.people || []).forEach(p => { const b = nextBday(p, d); if (b && b.date === d) out.push({ label: p.name + ' birthday' + (b.turning ? ' (' + b.turning + ')' : ''), tag: 'Birthday' }); });
   if (paydays(d, 0).length) out.push({ label: 'Pay day', tag: 'Pay' });
   return out;
 }
 
-/* ---------- the event form (used by phone quick-add, Notes → Calendar, and the Calendar later) ---------- */
+/* ---------- Victorian public holidays, worked out per year (no data needed) ---------- */
+const _hol = {};
+function holidays(y) {
+  if (_hol[y]) return _hol[y];
+  const h = {}, d = (m, day) => `${y}-${pad(m)}-${pad(day)}`, wd = s => fromIso(s).getDay();
+  const nthMon = (m, n) => { const first = new Date(y, m - 1, 1), off = (8 - first.getDay()) % 7; return d(m, 1 + off + 7 * (n - 1)); };
+  const nextWeekday = s => { let x = addDays(s, 1); while ([0, 6].includes(wd(x)) || h[x]) x = addDays(x, 1); return x; };
+  const fixed = (s, name) => { h[s] = name; if ([0, 6].includes(wd(s))) h[nextWeekday(s)] = name + ' (obs.)'; };
+  fixed(d(1, 1), 'New Year’s Day'); fixed(d(1, 26), 'Australia Day');
+  h[nthMon(3, 2)] = 'Labour Day';
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
+    hh = (19 * a + b - dd - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451),
+    em = Math.floor((hh + l - 7 * m + 114) / 31), ed = ((hh + l - 7 * m + 114) % 31) + 1, easter = d(em, ed);
+  h[addDays(easter, -2)] = 'Good Friday'; h[addDays(easter, -1)] = 'Easter Saturday'; h[easter] = 'Easter Sunday'; h[addDays(easter, 1)] = 'Easter Monday';
+  h[d(4, 25)] = 'Anzac Day';
+  h[nthMon(6, 2)] = 'King’s Birthday';
+  const nov1 = new Date(y, 10, 1); h[d(11, 1 + (9 - nov1.getDay()) % 7)] = 'Melbourne Cup';
+  h[d(12, 25)] = 'Christmas Day'; h[d(12, 26)] = 'Boxing Day';
+  [[d(12, 25), 'Christmas'], [d(12, 26), 'Boxing Day']].forEach(([s, n]) => { if ([0, 6].includes(wd(s))) { let x = d(12, 27); while ([0, 6].includes(wd(x)) || h[x]) x = addDays(x, 1); h[x] = n + ' (obs.)'; } });
+  return (_hol[y] = h);
+}
+const holidayOn = s => holidays(Number(s.slice(0, 4)))[s] || '';
+
+/* ---------- kinds of calendar item (the type text and category underneath stay as The Brain keeps them) ---------- */
+const KINDS = ['Event', 'Away', 'Catch-up', 'Sport', 'Fitness', 'Work', 'Home', 'Other'];
+function kindOf(p) {
+  if (hasStar(p.type)) return 'Event';
+  const t = plainType(p.type);
+  if (t === 'Travel') return 'Away';
+  if (t === 'Catch up') return 'Catch-up';
+  return CATS.includes(p.category) ? p.category : 'Other';
+}
+/* The type and category to save for a kind; an unchanged kind keeps what the item already had. */
+function kindFields(kind, was) {
+  if (was && kindOf(was) === kind) return {};
+  const base = was ? plainType(was.type) : '', keep = base === 'Travel' || base === 'Catch up' ? '' : base;
+  if (kind === 'Event') return { type: withStar(keep, true), category: (was && was.category) || 'Social' };
+  if (kind === 'Away') return { type: 'Travel', category: (was && was.category) || 'Other' };
+  if (kind === 'Catch-up') return { type: 'Catch up', category: 'Social' };
+  return { type: keep, category: kind };
+}
+const personName = id => { const p = (hub.rows.people || []).find(x => x.id === id); return p ? p.name : ''; };
+const peopleIds = p => String((p && p.people) || '').split(';').map(x => x.trim()).filter(Boolean);
+const peopleNames = p => peopleIds(p).map(personName).filter(Boolean).join(', ');
+/* Non-routine plan items on any of the days from a to b, apart from one row. */
+function clashes(a, b, skipRow) {
+  if (!a) return [];
+  const end = b && b > a ? b : a, seen = new Set(), out = [];
+  (hub.rows.plan || []).forEach(p => { if (p.row_id !== skipRow && p.date && plainType(p.type) !== 'Routine' && p.date <= end && (p.end_date || p.date) >= a && !seen.has(p.id)) { seen.add(p.id); out.push(p.title); } });
+  return out;
+}
+const clashText = (a, b, skip) => { const c = clashes(a, b, skip); return 'On ' + (b && b > a ? 'those dates' : 'that day') + ': ' + (c.length ? c.slice(0, 4).join(', ') + (c.length > 4 ? ' and ' + (c.length - 4) + ' more' : '') : 'nothing else on'); };
+
+/* ---------- the event form (Calendar, phone quick-add and Notes → Calendar) ---------- */
 function eventFormHtml(p = {}, id = 'evForm') {
-  return `<form id="${id}" class="form" data-form="event">
+  const kind = p.row_id ? kindOf(p) : (p._kind || 'Other'), ids = peopleIds(p);
+  return `<form id="${id}" class="form" data-form="event"${p.row_id ? ` data-row="${p.row_id}"` : ''}>
     <label>What<input name="title" required value="${esc(p.title || '')}" autocomplete="off"></label>
     <div class="two"><label>From<input type="date" name="date" required value="${esc(p.date || todayIso())}"></label>
     <label>To (optional)<input type="date" name="end" value="${esc(p.end_date || '')}"></label></div>
-    <div class="two"><label>Time (optional)<input name="time" value="${esc(showTime(p.time) || '')}" placeholder="7pm" autocomplete="off"></label>
-    <label>Category<select name="cat">${CATS.map(c => `<option${c === (p.category || 'Other') ? ' selected' : ''}>${c}</option>`).join('')}</select></label></div>
-    <label class="check"><input type="checkbox" name="star"${hasStar(p.type) ? ' checked' : ''}> Event ★</label>
+    <div class="two"><label>Time (optional)<input name="time" value="${esc(showTime(p.time) || '')}" autocomplete="off"></label>
+    <label>Kind<select name="kind">${KINDS.map(k => `<option${k === kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
+    <div class="ppl"><span class="sub">People</span><span class="pchips">${ids.map(i => `<button type="button" class="chip on" data-unperson="${esc(i)}" aria-label="Remove ${esc(personName(i) || i)}">${esc(personName(i) || i)} ×</button>`).join('')}</span>
+      <input name="who" list="peopleList" placeholder="Add a person" aria-label="Add a person" autocomplete="off"><input type="hidden" name="people" value="${esc(ids.join(';'))}"></div>
+    <datalist id="peopleList">${(hub.rows.people || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
     <label>Notes<input name="notes" value="${esc(p.notes || '')}" autocomplete="off"></label>
+    <div class="sub clash" data-clash>${esc(clashText(p.date || todayIso(), p.end_date, p.row_id))}</div>
     <div class="actions"><button class="btn">Save</button>${p._cancel ? '<button type="button" class="btn ghost" data-act="evCancel">Cancel</button>' : ''}</div>
   </form>`;
 }
-function readEventForm(f) {
+function readEventForm(f, was) {
   const v = n => f.elements[n].value.trim(), date = v('date'), end = v('end');
-  return { id: newId('e'), title: v('title'), date, end_date: end && end > date ? end : null, time: normTime(v('time')), category: v('cat'),
-    type: withStar('', f.elements.star.checked), notes: v('notes'), done: false, countdown: false };
+  const o = { title: v('title'), date, end_date: end && end > date ? end : null, time: normTime(v('time')), notes: v('notes'), people: v('people') || null, ...kindFields(v('kind'), was) };
+  return was ? o : { id: newId('e'), done: false, countdown: false, type: '', category: 'Other', ...o };
 }
+function addPerson(f) {
+  const who = f.elements.who, name = who.value.trim().toLowerCase(); if (!name) return;
+  const p = (hub.rows.people || []).find(x => String(x.name).toLowerCase() === name); if (!p) return;
+  const ids = f.elements.people.value.split(';').filter(Boolean); if (!ids.includes(p.id)) ids.push(p.id);
+  f.elements.people.value = ids.join(';'); who.value = '';
+  f.querySelector('.pchips').insertAdjacentHTML('beforeend', `<button type="button" class="chip on" data-unperson="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${esc(p.name)} ×</button>`);
+}
+document.addEventListener('change', e => { const f = e.target.closest('form[data-form="event"]'); if (f && e.target.name === 'who') addPerson(f); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.name === 'who' && e.target.closest('form[data-form="event"]')) { e.preventDefault(); addPerson(e.target.form); } });
+document.addEventListener('input', e => { const f = e.target.closest('form[data-form="event"]'); if (f && (e.target.name === 'date' || e.target.name === 'end')) f.querySelector('[data-clash]').textContent = clashText(f.elements.date.value, f.elements.end.value, Number(f.dataset.row) || null); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-unperson]'); if (!b) return;
+  const f = b.closest('form'); f.elements.people.value = f.elements.people.value.split(';').filter(x => x && x !== b.dataset.unperson).join(';'); b.remove();
+});
 
 /* ---------- the daily record (Today and phone) ---------- */
 function logFormHtml() {
@@ -82,14 +154,15 @@ views.today = {
   draw(main) {
     const t = todayIso();
     const today = planOn(t).map(p => `<div class="row${p.done ? ' done' : ''}"><input type="checkbox" data-done="${p.row_id}" aria-label="Done: ${esc(p.title)}"${p.done ? ' checked' : ''}>
-      <span class="when">${esc(isMulti(p) ? 'All day' : showTime(p.time) || 'Any time')}</span><span class="grow">${hasStar(p.type) ? '★ ' : ''}${esc(p.title)}${p.notes ? `<span class="muted"> · ${esc(p.notes)}</span>` : ''}</span>${tagHtml(tagOf(p))}</div>`)
+      <span class="when">${esc(isMulti(p) ? 'All day' : showTime(p.time) || 'Any time')}</span><span class="grow">${hasStar(p.type) ? '★ ' : ''}${esc(p.title)}${peopleNames(p) ? ' · ' + esc(peopleNames(p)) : ''}${p.notes ? `<span class="muted"> · ${esc(p.notes)}</span>` : ''}</span>${tagHtml(tagOf(p))}</div>`)
       .concat(extrasOn(t).map(x => `<div class="row"><span class="tickgap"></span><span class="when">All day</span><span class="grow">${esc(x.label)}</span>${tagHtml(x.tag)}</div>`));
     const six = [1, 2, 3, 4, 5, 6].map(i => { const d = addDays(t, i), items = planOn(d).map(p => (hasStar(p.type) ? '★ ' : '') + p.title + (p.time && !isMulti(p) ? ', ' + showTime(p.time) : '')).concat(extrasOn(d).map(x => x.label));
       return `<div class="day${[0, 6].includes(fromIso(d).getDay()) ? ' wkend' : ''}"><div class="dname">${esc(fmt(d, { weekday: 'short', day: 'numeric' }))}</div>${items.map(x => `<div class="ditem">${esc(x)}</div>`).join('')}</div>`; });
     const end = addDays(t, 120), seen = new Set(), up = [];
     (hub.rows.plan || []).filter(p => p.date && p.date > t && p.date <= end && (hasStar(p.type) || isMulti(p) || p.countdown || plainType(p.type) === 'Travel'))
-      .forEach(p => { if (!seen.has(p.id)) { seen.add(p.id); up.push({ date: p.date, label: p.title, note: p.notes || '', tag: tagOf(p) }); } });
+      .forEach(p => { if (!seen.has(p.id)) { seen.add(p.id); up.push({ date: p.date, label: p.title + (peopleNames(p) ? ' · ' + peopleNames(p) : ''), note: p.notes || '', tag: tagOf(p) }); } });
     paydays(addDays(t, 1), 44).forEach(d => up.push({ date: d, label: 'Pay day', note: '', tag: 'Pay' }));
+    for (let i = 1; i <= 45; i++) { const d = addDays(t, i), h = holidayOn(d); if (h) up.push({ date: d, label: h, note: '', tag: 'Holiday' }); }
     (hub.rows.people || []).forEach(p => { const b = nextBday(p, addDays(t, 1)); if (b && b.days < 30) up.push({ date: b.date, label: p.name + ' birthday' + (b.turning ? ' (' + b.turning + ')' : ''), note: '', tag: 'Birthday' }); });
     up.sort((a, b) => a.date.localeCompare(b.date));
     main.innerHTML = `<header class="head"><h1>${esc(longDate(t))}</h1>${wxSlot(30)}</header>
@@ -108,7 +181,7 @@ views.today = {
 /* ---------- phone quick-add ---------- */
 const add = { mode: 'jot' };
 views.add = {
-  tables: ['plan', 'log', 'settings', 'notes'], feed: true,
+  tables: ['plan', 'log', 'settings', 'notes', 'people'], feed: true,
   draw(main) {
     const t = todayIso(), tile = (k, sec, label) => `<button type="button" class="tile${add.mode === k ? ' on' : ''}" data-mode="${k}"><span class="tsec">${sec}</span><span class="tlab">${label}</span></button>`;
     const form = add.mode === 'event' ? eventFormHtml({}, 'evForm') : add.mode === 'log' ? logFormHtml()
