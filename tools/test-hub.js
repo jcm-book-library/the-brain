@@ -8,12 +8,13 @@ const OUT = process.argv[2] || __dirname;
 const SBU = 'https://apeflgdzclpxiktaxyfk.supabase.co';
 const pad = n => String(n).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const today = new Date(), T = iso(today);
+// The page clock is pinned to a quiet mid-week day so week, holiday and payday checks never depend on when the tests run.
+const today = new Date(2026, 9, 14, 10, 0, 0), T = iso(today), NOW = today.getTime();
 const add = n => { const d = new Date(today); d.setDate(d.getDate() + n); return iso(d); };
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jwt = (email = 'me@example.com') => 'x.' + b64u({ email, sub: 'u1' }) + '.y';
 const GOOD = jwt(), FRESH = jwt() + 'f';
-const TABLES = ['plan', 'routine', 'log', 'goals', 'people', 'lists', 'notes', 'links', 'settings', 'exercises', 'workout_routines', 'workout_sessions', 'workout_sets'];
+const TABLES = ['plan', 'routine', 'log', 'goals', 'people', 'lists', 'notes', 'links', 'settings', 'exercises', 'workout_routines', 'workout_sessions', 'workout_sets', 'buys', 'payments', 'routes', 'activities', 'fitness_history'];
 
 const log = [], errors = [];
 const check = (name, ok, extra) => log.push((ok ? 'PASS ' : 'FAIL ') + name + (!ok && extra !== undefined ? ' -> ' + JSON.stringify(extra) : ''));
@@ -35,6 +36,22 @@ function seed(w) {
   w.insert('goals', { year: today.getFullYear(), month: today.getMonth() + 1, steps: 10000, km: 7, active_mins: 60, pages: 30 });
   w.insert('people', { id: 'p1', name: 'Sam', birthday: '1990-' + add(3).slice(5), last_seen: null, to_see: false, see_every_days: null, notes: '', groups: 'IV', links: '' });
   w.insert('people', { id: 'p2', name: 'Jo', birthday: null, notes: 'Loves hiking', groups: '', links: '' });
+  w.insert('people', { id: 'p3', name: 'Ella', birthday: null, last_seen: add(-200), to_see: false, see_every_days: 90, notes: '', groups: 'Family', links: '' });
+  w.insert('people', { id: 'p4', name: 'Noah', birthday: '2023-' + add(100).slice(5), last_seen: null, to_see: false, see_every_days: 0, notes: '', groups: 'Family', links: 'p3:Child of' });
+  w.insert('plan', { id: 'e7', date: T, end_date: null, time: '18:00', title: 'Dinner with Jo', category: 'Social', type: 'Catch up', done: false, countdown: false, notes: '', people: 'p2' });
+  w.insert('buys', { id: 'b1', item: 'Wax Jacket', category: 'Clothing', stage: 'Slotted', project: 'Feb trip', sort_order: 1, rrp: 749, qty: 1, plan_it: true, starred: false, link: 'https://shop.example/jacket' });
+  w.insert('buys', { id: 'b2', item: 'Beanie', category: 'Clothing', stage: 'Idea', project: 'Feb trip', sort_order: 2, rrp: null, qty: 1, plan_it: false, starred: false });
+  w.insert('buys', { id: 'b3', item: 'Toaster', category: 'Home', stage: 'Researched', rrp: 120, qty: 1, room: 'Kitchen', plan_it: false, starred: false });
+  w.insert('buys', { id: 'b4', item: 'Dookie', category: 'Media', stage: 'Slotted', rrp: 65, qty: 1, plan_it: true, starred: false });
+  w.insert('buys', { id: 'b5', item: 'Big TV', category: 'Home', stage: 'Slotted', rrp: 2800, qty: 1, plan_it: true, starred: false });
+  w.insert('buys', { id: 'b6', item: 'MacBook', category: 'Office & Tech', stage: 'Bought', rrp: 2500, qty: 1, paid: 2500, bought_on: add(-30), plan_it: false, starred: false });
+  w.insert('payments', { id: 'm1', name: 'Car rego', amount: 400, date: add(16), from_savings: false, starred: false });
+  w.insert('fitness_history', { date: '2024-01-01', steps: 11000, km: 8, active_mins: null, pages: null });
+  w.insert('fitness_history', { date: '2024-01-02', steps: 12500, km: 9, active_mins: null, pages: null });
+  w.insert('fitness_history', { date: '2025-06-01', steps: 9000, km: 6.5, active_mins: 50, pages: 30 });
+  w.insert('workout_routines', { id: 'r1', name: 'Morning', items: 'x1,x2,x3', ladder: '10,8,6' });
+  w.insert('workout_sessions', { id: 's1', date: T, routine_id: 'r1', started_at: T + 'T07:00:00Z', finished_at: T + 'T07:40:00Z', feel: 'Strong' });
+  w.insert('routes', { id: 'w1', name: 'Creek loop', steps: 6000, km: 4.5, note: '', last_walked: null });
   w.insert('notes', { id: 'n1', date: add(-5), topic: 'Ideas', note: 'Old idea from The Brain', links: null, color: null, pos: null });
   w.insert('notes', { id: 'n2', date: add(-1), topic: '', note: 'Book the car service', links: null, color: null, pos: null });
   w.insert('notes', { id: 'n3', date: add(-30), topic: '', note: 'Kept already', status: 'kept', kept_as: 'Reminder' });
@@ -43,7 +60,7 @@ function seed(w) {
   w.activity.push({ date: add(-1), app: 'books', amount: 40, logged_at: add(-1) + 'T10:00:00Z' }, { date: T, app: 'books', amount: 25, logged_at: T + 'T10:00:00Z' });
 }
 
-const FILES = { '/hub.html': 'hub.html', '/hub/core.js': 'hub/core.js', '/hub/today.js': 'hub/today.js', '/hub/notes.js': 'hub/notes.js', '/hub/calendar.js': 'hub/calendar.js' };
+const FILES = { '/hub.html': 'hub.html', '/hub/core.js': 'hub/core.js', '/hub/today.js': 'hub/today.js', '/hub/notes.js': 'hub/notes.js', '/hub/calendar.js': 'hub/calendar.js', '/hub/money.js': 'hub/money.js', '/hub/people.js': 'hub/people.js', '/hub/fitness.js': 'hub/fitness.js' };
 async function install(page, w) {
   await page.route('https://brain.test/**', r => {
     const p = new URL(r.request().url()).pathname, f = FILES[p];
@@ -65,7 +82,7 @@ async function install(page, w) {
       return json(w.activity.filter(x => x.app === 'books').map(x => ({ date: x.date, amount: x.amount })));
     }
     const m = u.pathname.match(/^\/rest\/v1\/(\w+)$/);
-    if (!m || !w.sb[m[1]]) return json({ message: 'no such table' }, 404);
+    if (!m || !w.sb[m[1]]) return json({ message: m ? `Could not find the table 'brain.${m[1]}' in the schema cache` : 'no such path' }, 404);
     const t = m[1], q = u.searchParams;
     w.calls.push({ method, table: t, query: u.search, body: req.postData() ? JSON.parse(req.postData()) : null, headers: h });
     if (h['accept-profile'] !== 'brain' || h['content-profile'] !== 'brain' || h.apikey !== 'sb_publishable_AHVRXW-Zi3lLaHilBab1Sg_fPzPvWcg') return json({ message: 'wrong headers' }, 406);
@@ -79,7 +96,7 @@ async function install(page, w) {
     return json({}, 405);
   });
 }
-const ses = (at = GOOD, exp = Date.now() + 3600e3) => ({ 'jcm-sb-session': { at, rt: 'rt1', exp, email: 'me@example.com' } });
+const ses = (at = GOOD, exp = NOW + 3600e3) => ({ 'jcm-sb-session': { at, rt: 'rt1', exp, email: 'me@example.com' } });
 async function scenario(browser, name, { init = ses(), vp = { width: 1280, height: 900 }, url = 'https://brain.test/hub.html', setup = seed, run }) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   const ctx = await browser.newContext({ viewport: vp });
@@ -88,6 +105,7 @@ async function scenario(browser, name, { init = ses(), vp = { width: 1280, heigh
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(name + ': ' + m.text()); });
   const w = world(); if (setup) setup(w);
   await install(page, w);
+  await page.clock.setFixedTime(today);
   await page.addInitScript(i => { if (sessionStorage.getItem('__seeded')) return; sessionStorage.setItem('__seeded', '1'); Object.entries(i).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))); }, init);
   try { await page.goto(url); await run(page, w); } catch (e) { check(name + ' ran without throwing', false, String(e.message).slice(0, 300)); }
   await ctx.close();
@@ -113,7 +131,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     check('sign-in: Today shown', (await page.locator('main h1').innerText()).length > 5);
   } });
 
-  await scenario(b, 'old session moved', { init: { 'brain-sb-session': { at: GOOD, rt: 'rtOld', exp: Date.now() + 3600e3, email: 'me@example.com' } }, run: async (page) => {
+  await scenario(b, 'old session moved', { init: { 'brain-sb-session': { at: GOOD, rt: 'rtOld', exp: NOW + 3600e3, email: 'me@example.com' } }, run: async (page) => {
     await ready(page);
     const st = await page.evaluate(() => [localStorage.getItem('brain-sb-session'), JSON.parse(localStorage.getItem('jcm-sb-session') || 'null')]);
     check('old Brain session moved to the shared key', st[0] === null && st[1] && st[1].rt === 'rtOld', st);
@@ -122,6 +140,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
   await scenario(b, 'today', { run: async (page, w) => {
     await page.waitForSelector('section[aria-label="Today"] .row');
     const todayTxt = await page.locator('section[aria-label="Today"]').innerText();
+    check('today: today\'s plan items listed (with people)', todayTxt.includes('Dinner with Jo · Jo'), todayTxt);
     check('today: today\'s plan items listed', todayTxt.includes('Morning walk') && todayTxt.includes('Office') && todayTxt.includes('7am'), todayTxt);
     check('today: done item shows ticked', await page.locator('section[aria-label="Today"] .row.done').count() === 1);
     const six = await page.locator('section[aria-label="Next 6 days"] .day').allInnerTexts();
@@ -135,7 +154,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     const month = await page.locator('section[aria-label="This month"]').innerText();
     check('this month: steps, pages (from The Library), active minutes against goals', /Steps/.test(month) && /goal 10,000/.test(month) && /Pages/.test(month) && /goal 30/.test(month), month);
     check('pages: today\'s pages from The Library shown in the record', /Pages read: 25 · from The Library/.test(await page.locator('#logForm').innerText()));
-    check('nav: counts for Calendar and Notes', /Calendar\s*1 today/.test(await page.locator('#navList').innerText()) && /Notes\s*2/.test(await page.locator('#navList').innerText()), await page.locator('#navList').innerText());
+    check('nav: counts for Calendar and Notes', /Calendar\s*2 today/.test(await page.locator('#navList').innerText()) && /Notes\s*2/.test(await page.locator('#navList').innerText()), await page.locator('#navList').innerText());
     await page.screenshot({ path: path.join(OUT, 'shot-hub-today.png'), fullPage: true });
 
     const g0 = gets(w);
@@ -144,6 +163,12 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     const pw = writes(w).pop();
     check('tick: one PATCH setting done on that row only', pw.method === 'PATCH' && pw.table === 'plan' && /row_id=eq\.1$/.test(pw.query) && JSON.stringify(pw.body) === '{"done":true}', pw);
     check('tick: no reload after save', gets(w) === g0, [g0, gets(w)]);
+    check('tick: no people on it, so nobody\'s last contact changes', !writes(w).some(c => c.table === 'people'));
+    await page.locator('section[aria-label="Today"] .row').filter({ hasText: 'Dinner with Jo' }).locator('input[type=checkbox]').check();
+    await page.waitForFunction(() => document.querySelectorAll('section[aria-label="Today"] .row.done').length === 3);
+    await page.waitForTimeout(200);
+    const cw = writes(w).pop();
+    check('tick with people: last contact for Jo set to that day', cw.method === 'PATCH' && cw.table === 'people' && cw.query === '?row_id=eq.' + w.sb.people.find(p => p.id === 'p2').row_id && cw.body.last_seen === T, cw);
 
     await page.fill('#cap', 'Laneway in March'); await page.click('#capForm button');
     await page.waitForFunction(() => /Notes\s*3/.test(document.getElementById('navList').innerText));
@@ -162,7 +187,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.waitForTimeout(300);
     lw = writes(w).pop();
     check('daily record: second save PATCHes the same row', lw.method === 'PATCH' && lw.table === 'log' && lw.body.km === 6.5 && !('pages' in lw.body), lw);
-    check('only plan, notes and log were written', writes(w).every(c => ['plan', 'notes', 'log'].includes(c.table)), writes(w).map(c => c.table));
+    check('only plan, notes, log and people were written', writes(w).every(c => ['plan', 'notes', 'log', 'people'].includes(c.table)), writes(w).map(c => c.table));
     check('The Library feed only read', w.shared.every(c => c.method === 'GET' && c.headers['accept-profile'] === 'shared'));
   } });
 
@@ -291,7 +316,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     check('search: clear goes back', true);
   } });
 
-  await scenario(b, 'refresh', { init: ses(GOOD, Date.now() - 1000), run: async (page, w) => {
+  await scenario(b, 'refresh', { init: ses(GOOD, NOW - 1000), run: async (page, w) => {
     await ready(page);
     const s = await page.evaluate(() => JSON.parse(localStorage.getItem('jcm-sb-session')));
     check('expired token: refreshed once, new session kept', w.refreshes === 1 && s.at === FRESH && s.rt === 'rt2', [w.refreshes, s]);
@@ -303,7 +328,184 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     check('sign out: session gone, logout sent', !(await page.evaluate(() => localStorage.getItem('jcm-sb-session'))) && w.logouts === 1);
   } });
 
+  await scenario(b, 'money plan maths', { url: 'https://brain.test/hub.html#money', run: async (page) => {
+    await page.waitForSelector('.cards');
+    const r = await page.evaluate(() => {
+      const pays = ['2027-01-01', '2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26', '2027-03-12'];
+      const B = (row_id, o) => ({ row_id, plan_it: true, stage: 'Slotted', qty: 1, starred: false, category: 'Home', ...o });
+      const buys = [B(1, { item: 'A', rrp: 300, needed_date: '2027-01-20' }), B(2, { item: 'B', rrp: 749 }), B(3, { item: 'C', rrp: 65, category: 'Media' }), B(4, { item: 'D', rrp: 2800 }),
+        B(5, { item: 'E', rrp: 200, starred: true, star_date: '2027-02-13' }), B(6, { item: 'F', rrp: null }), B(7, { item: 'G', rrp: 50, plan_it: false }), B(8, { item: 'H', rrp: 40, stage: 'Bought' })];
+      const pm = [{ row_id: 1, name: 'Rego', amount: 400, date: '2027-01-16', from_savings: false }, { row_id: 2, name: 'Holiday', amount: 1000, date: '2027-01-02', from_savings: true }, { row_id: 3, name: 'Old', amount: 50, date: '2026-12-01' }];
+      const p = planBuys(buys, pm, pays, { budget: 450, media: 100, pi4Max: 2000 });
+      return { cols: p.cols.map(c => ({ lines: c.lines.map(l => l.what + (l.part ? ' ' + l.part : '') + ':' + l.amt), media: c.mediaLines.map(l => l.what), room: c.room })), tray: p.tray.map(x => x.b.item + ': ' + x.why) };
+    });
+    check('plan: needed-by item goes in the first pay with room before its date', r.cols[0].lines.includes('A:300'), r.cols[0]);
+    check('plan: payment from savings shown but takes no room', r.cols[0].lines.includes('Holiday:1000') && r.cols[0].room === 150, r.cols[0]);
+    check('plan: known payment uses its pay\'s room', r.cols[1].lines.includes('Rego:400') && r.cols[1].room === 50, r.cols[1]);
+    check('plan: ★ with a date sits in that pay', r.cols[3].lines.includes('E:200'), r.cols[3]);
+    check('plan: over the pay budget goes Pay in 4 over four pays with room', r.cols[2].lines.includes('B 1/4:187.25') && r.cols[5].lines.includes('B 4/4:187.25') && !r.cols[1].lines.some(l => l.startsWith('B')), r.cols);
+    check('plan: Media fits the media slice', r.cols[0].media.includes('C'), r.cols[0]);
+    check('plan: over $2,000 is a saving goal, no price waits, unmarked and bought left out', r.tray.some(t => /^D: Saving goal/.test(t)) && r.tray.some(t => t === 'F: No price yet') && !JSON.stringify(r).includes('"G') && !JSON.stringify(r).includes('H:'), r.tray);
+    check('plan: payments before the first pay ignored', !JSON.stringify(r.cols).includes('Old'));
+  } });
+
+  await scenario(b, 'money', { url: 'https://brain.test/hub.html#money', run: async (page, w) => {
+    await page.waitForSelector('.cards');
+    check('money: eight category cards in equal rows', await page.evaluate(() => { const c = [...document.querySelectorAll('.card')].map(x => x.getBoundingClientRect()); return c.length === 8 && c.every(x => Math.abs(x.width - c[0].width) < 2) && Math.abs(c[0].top - c[3].top) < 2; }));
+    const clothing = await page.locator('.card').filter({ hasText: 'Clothing' }).innerText();
+    check('money: card counts products, ideas, projects and next', /1 product · 1 idea/.test(clothing) && /Projects: Feb trip/.test(clothing) && /Next: Wax Jacket/.test(clothing), clothing);
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-money.png'), fullPage: true });
+    const g0 = gets(w);
+    await page.click('.card[data-mcat="Clothing"]'); await page.waitForSelector('section[aria-label="Feb trip"]');
+    const proj = await page.locator('section[aria-label="Feb trip"]').innerText();
+    check('category: project box with items in order and a rough total', /Wax Jacket[\s\S]*Beanie/.test(proj) && /about \$749/.test(proj), proj);
+    await page.click('[data-mopen="' + w.sb.buys.find(x => x.id === 'b2').row_id + '"]');
+    await page.click('[data-mact="planit"]'); await page.waitForTimeout(200);
+    let c = writes(w).pop();
+    check('plan it: PATCH plan_it and stage Slotted', c.method === 'PATCH' && c.table === 'buys' && c.body.plan_it === true && c.body.stage === 'Slotted', c.body);
+    await page.click('[data-mact="star"]'); await page.fill('#starForm [name=d]', add(12)); await page.click('#starForm button.btn');
+    await page.waitForFunction(() => /On the calendar/.test(document.getElementById('toast').textContent));
+    const ws = writes(w), sp = ws[ws.length - 2], sb2 = ws[ws.length - 1];
+    check('★ put on calendar: plan item with ★, then the buy points at it', sp.table === 'plan' && sp.method === 'POST' && /★$/.test(sp.body[0].type) && sp.body[0].date === add(12) && sb2.table === 'buys' && sb2.body.starred === true && sb2.body.plan_id === sp.body[0].id && sb2.body.star_date === add(12), [sp.body, sb2.body]);
+    await page.click('[data-mact="unstar"]'); await page.waitForTimeout(250);
+    const us = writes(w).slice(-2);
+    check('remove ★: calendar item deleted and buy unstarred', us[0].method === 'DELETE' && us[0].table === 'plan' && us[1].body.starred === false && !w.sb.plan.some(p => p.id === sp.body[0].id), us);
+    await page.click('[data-mact="bought"]'); await page.waitForFunction(() => /Bought:/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('bought: PATCH stage Bought dated today', c.body.stage === 'Bought' && c.body.bought_on === T && c.body.plan_it === false, c.body);
+    check('money: no reload after saves', gets(w) === g0, [g0, gets(w)]);
+    await page.click('[data-mcat=""]'); await page.fill('#mq', 'toast'); await page.waitForSelector('section[aria-label="Found"]');
+    check('search: finds the toaster', (await page.locator('section[aria-label="Found"]').innerText()).includes('Toaster'));
+    await page.fill('#mq', ''); await page.waitForSelector('.cards');
+    await page.click('[data-mact="add"]'); await page.fill('#buyAdd [name=what]', 'Lint roller'); await page.click('#buyAdd button.btn');
+    await page.waitForFunction(() => /buy list/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('new buy: POST as an idea when no price', c.table === 'buys' && c.body[0].item === 'Lint roller' && c.body[0].stage === 'Idea', c.body);
+    await page.click('[data-mtab="plan"]'); await page.waitForSelector('.paycols');
+    const plan = await page.locator('main').innerText();
+    check('plan tab: eight pays, items placed, saving goal in the tray', await page.locator('.paycol').count() === 8 && plan.includes('Wax Jacket') && plan.includes('Car rego') && /Big TV[\s\S]*Saving goal/.test(plan), plan.slice(0, 600));
+    check('plan tab: pays in equal-width columns', await page.evaluate(() => { const c = [...document.querySelectorAll('.paycol')].map(x => x.getBoundingClientRect().width); return Math.max(...c) - Math.min(...c) < 2; }));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-money-plan.png'), fullPage: true });
+    await page.click('[data-mact="payadd"]'); await page.fill('#payForm [name=name]', 'Insurance'); await page.fill('#payForm [name=amount]', '$1,200'); await page.check('#payForm [name=savings]'); await page.click('#payForm button.btn');
+    await page.waitForFunction(() => /Insurance/.test(document.querySelector('section[aria-label="Known payments"]').textContent));
+    c = writes(w).pop();
+    check('known payment: POST with amount and from savings', c.table === 'payments' && c.body[0].amount === 1200 && c.body[0].from_savings === true, c.body);
+    check('money: only buys, plan and payments written', writes(w).every(x => ['buys', 'plan', 'payments'].includes(x.table)), writes(w).map(x => x.table));
+  } });
+
+  await scenario(b, 'people', { url: 'https://brain.test/hub.html#people', run: async (page, w) => {
+    await page.waitForSelector('section[aria-label="Due for contact"]');
+    const bd = await page.locator('section[aria-label="Birthdays next 30 days"]').innerText(), due = await page.locator('section[aria-label="Due for contact"]').innerText();
+    check('due: Sam\'s birthday in the next 30 days, with the age', /Sam turns \d+/.test(bd), bd);
+    check('due: Ella due for contact under Family; not-set and ad hoc people never due', /Family[\s\S]*Ella[\s\S]*months ago/i.test(due) && !due.includes('Noah') && !due.includes('Jo'), due);
+    check('due: pairs side by side at equal width', await page.evaluate(() => { const s = [...document.querySelectorAll('.pair > .sec')].map(x => x.getBoundingClientRect()); return s.length === 2 && Math.abs(s[0].width - s[1].width) < 2; }));
+    check('nav: Family & Friends shows the due count', /Family & Friends\s*1 due/.test(await page.locator('#navList').innerText()), await page.locator('#navList').innerText());
+    check('catch-ups planned: from calendar items with people', (await page.locator('section[aria-label="Catch-ups planned"]').innerText()).includes('Dinner with Jo'));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-people.png'), fullPage: true });
+    const ella = w.sb.people.find(p => p.id === 'p3');
+    await page.click('[data-plan="' + ella.row_id + '"]'); await page.waitForSelector('#catchForm');
+    check('plan a catch-up: form with Ella attached, kind Catch-up', await page.inputValue('#catchForm [name=people]') === 'p3' && await page.inputValue('#catchForm [name=kind]') === 'Catch-up');
+    await page.fill('#catchForm [name=date]', add(6)); await page.click('#catchForm button.btn');
+    await page.waitForFunction(() => /Nobody is due/.test(document.querySelector('section[aria-label="Due for contact"]').textContent));
+    let c = writes(w).pop();
+    check('plan a catch-up: POST plan with Ella, and she leaves Due', c.table === 'plan' && c.body[0].people === 'p3' && c.body[0].type === 'Catch up' && c.body[0].date === add(6), c.body);
+    await page.click('[data-ptab="people"]'); await page.waitForSelector('.prow');
+    await page.click('[data-group="Missing"]');
+    const miss = await page.locator('section[aria-label="People"]').innerText();
+    check('missing: lists what each person lacks', /Jo[\s\S]*no birthday, rhythm, group/.test(miss) && /Ella[\s\S]*no birthday/.test(miss), miss);
+    await page.click('[data-group="All"]');
+    check('people: parent row lists the child', /Ella\s*\+ Noah/.test(await page.locator('section[aria-label="People"]').innerText()));
+    const jo = w.sb.people.find(p => p.id === 'p2');
+    await page.click('[data-popen="' + jo.row_id + '"]'); await page.click('[data-touch="' + jo.row_id + '"]');
+    await page.waitForFunction(() => /In touch with Jo/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('in touch today: PATCH last_seen today', c.table === 'people' && c.body.last_seen === T, c.body);
+    await page.click('[data-pact="edit"]'); await page.waitForSelector('#personForm');
+    await page.fill('#personForm [name=bd]', '14'); await page.selectOption('#personForm [name=bm]', '3'); await page.selectOption('#personForm [name=every]', '90'); await page.fill('#personForm [name=groups]', 'Uni, Cricket');
+    await page.selectOption('#personForm [name=rel]', 'Partner'); await page.fill('#personForm [name=lwho]', 'Sam'); await page.click('#personForm [data-act="addlink"]');
+    check('link chip added, typed fields kept', (await page.locator('#personForm .ppl').innerText()).includes('partner: Sam') && await page.inputValue('#personForm [name=bd]') === '14');
+    await page.click('#personForm button.btn'); await page.waitForFunction(() => /Saved/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('edit person: birthday without a year, rhythm, groups and link saved', c.method === 'PATCH' && c.body.birthday === '1904-03-14' && c.body.see_every_days === 90 && c.body.groups === 'Uni, Cricket' && c.body.links === 'p1:Partner', c.body);
+    await page.click('[data-ptab="year"]'); await page.waitForSelector('.bmonths');
+    const yr = await page.locator('.bmonths').innerText();
+    check('birthdays: twelve months, children with their parent', await page.locator('.bmonths > .sec').count() === 12 && /Noah · turns \d+ · Ella’s/.test(yr) && /Jo/.test(yr), yr);
+  } });
+
+  await scenario(b, 'fitness', { url: 'https://brain.test/hub.html#fitness', run: async (page, w) => {
+    await page.waitForSelector('.dstrip');
+    check('this month: seven days to log, yesterday marked logged', await page.locator('.dbtn').count() === 7 && (await page.locator('.dbtn').nth(5).innerText()).includes('✓ logged'));
+    check('this month: four measures against goals', (await page.locator('section[aria-label="Month so far"] .stat').count()) === 4);
+    check('this month: chart has a bar slot per day and a goal line', await page.evaluate(() => document.querySelectorAll('section[aria-label="By day"] svg path').length >= 1 && /Goal 10,000/.test(document.querySelector('section[aria-label="By day"] svg').textContent)));
+    check('workouts this month: session with its length', /Morning[\s\S]*40m/.test(await page.locator('section[aria-label="Workouts this month"]').innerText()));
+    check('mood: yesterday\'s square coloured Good', await page.evaluate(d => { const c = [...document.querySelectorAll('.mcell')].find(x => x.textContent === String(Number(d.slice(8)))); return !!c && /212, 238, 214/.test(getComputedStyle(c).backgroundColor); }, add(-1)) || add(-1).slice(0, 7) !== T.slice(0, 7));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-fitness.png'), fullPage: true });
+    await page.click(`[data-fday="${add(-1)}"]`); await page.waitForSelector(`#logForm[data-date="${add(-1)}"]`);
+    check('log a day: picking yesterday loads its numbers', await page.inputValue('#logForm [name=steps]') === '12000');
+    await page.fill('#logForm [name=steps]', '12500'); await page.click('#logForm button.btn');
+    await page.waitForFunction(() => /Saved/.test(document.getElementById('toast').textContent));
+    let c = writes(w).pop();
+    check('log a day: PATCHes that day\'s row', c.method === 'PATCH' && c.table === 'log' && c.body.steps === 12500 && !('pages' in c.body), c);
+    await page.click('[data-fmetric="km"]');
+    check('chart: switches measure', /Goal 7/.test(await page.locator('section[aria-label="By day"] svg').textContent()));
+    await page.click('[data-ftab="history"]'); await page.waitForSelector('.years');
+    const ys = await page.locator('.ybtn b').allInnerTexts();
+    check('history: years from where the data starts to this year', ys[0] === '2024' && ys[ys.length - 1] === String(today.getFullYear()), ys);
+    await page.click('[data-fyear="2024"]');
+    check('history: picked year by month with Jan from the history table', /11,750/.test(await page.locator('table.tbl').innerText()), await page.locator('table.tbl').innerText());
+    const best = await page.locator('section[aria-label="Bests and streaks"]').innerText();
+    check('bests: most steps in a day comes from either source', /12,500/.test(best) && /Longest run/.test(best), best);
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-fitness-history.png'), fullPage: true });
+    await page.click('[data-ftab="acts"]'); await page.waitForSelector('section[aria-label="Walking routes"]');
+    check('activities: routines listed', (await page.locator('section[aria-label="Workouts"]').innerText()).includes('Morning'));
+    await page.click('[data-froute]'); await page.click('[data-fact="walked"]');
+    await page.waitForFunction(() => /Added 6,000 steps/.test(document.getElementById('toast').textContent));
+    const wl = writes(w).slice(-2);
+    check('walked it today: today\'s steps and km added, route dated', wl[0].table === 'log' && wl[0].body[0].steps === 6000 && wl[0].body[0].km === 4.5 && wl[1].table === 'routes' && wl[1].body.last_walked === T, wl.map(x => x.body));
+    await page.click('[data-fact="actadd"]'); await page.fill('#actForm [name=activity]', 'Swim'); await page.fill('#actForm [name=minutes]', '30'); await page.click('#actForm button.btn');
+    await page.waitForFunction(() => /Swim/.test(document.querySelector('section[aria-label="Other activities"]').textContent));
+    c = writes(w).pop();
+    check('log an activity: POST done with minutes', c.table === 'activities' && c.body[0].status === 'done' && c.body[0].minutes === 30 && c.body[0].date === T, c.body);
+    await page.fill('#tryForm [name=t]', 'Bouldering'); await page.click('#tryForm button');
+    await page.waitForFunction(() => /Bouldering/.test(document.querySelector('section[aria-label="To try"]').textContent));
+    check('to try: POST status try', writes(w).pop().body[0].status === 'try');
+    check('fitness: history never written', !writes(w).some(x => x.table === 'fitness_history'));
+  } });
+
+  await scenario(b, 'notes send to sections', { url: 'https://brain.test/hub.html#notes', run: async (page, w) => {
+    await page.waitForSelector('.note');
+    await page.locator('.note').filter({ hasText: 'Book the car service' }).locator('[data-tomoney]').click();
+    await page.waitForFunction(() => /Money/.test((document.querySelector('section[aria-label="Just moved"]') || {}).textContent || ''));
+    let ws = writes(w).slice(-2);
+    check('send to Money: an idea on the buy list, note sent there', ws[0].table === 'buys' && ws[0].body[0].stage === 'Idea' && ws[1].body.sent_to === 'money:' + ws[0].body[0].id, ws.map(x => x.body));
+    await page.click('[data-undo="0"]'); await page.waitForFunction(() => /Book the car service/.test(document.querySelector('section[aria-label="Inbox"]').textContent));
+    ws = writes(w).slice(-2);
+    check('undo: the buy is removed again', ws[0].method === 'DELETE' && ws[0].table === 'buys' && ws[1].body.status === null, ws);
+    await page.locator('.note').filter({ hasText: 'Book the car service' }).locator('[data-toperson]').click();
+    await page.fill('#toPersonForm [name=who]', 'Jo'); await page.click('#toPersonForm button');
+    await page.waitForFunction(() => /Jo/.test((document.querySelector('section[aria-label="Just moved"]') || {}).textContent || ''));
+    ws = writes(w).slice(-2);
+    check('send to Family & Friends: added to Jo\'s notes', ws[0].table === 'people' && /Loves hiking\n.*: Book the car service/.test(ws[0].body.notes) && ws[1].body.sent_to === 'people:p2', ws.map(x => x.body));
+    await page.locator('.note').filter({ hasText: 'Old idea' }).locator('[data-tofit]').click();
+    await page.waitForFunction(() => /To try/.test(document.querySelector('section[aria-label="Just moved"]').textContent));
+    ws = writes(w).slice(-2);
+    check('send to Fitness: on the To try list', ws[0].table === 'activities' && ws[0].body[0].status === 'try' && ws[1].body.sent_to.startsWith('fitness:'), ws.map(x => x.body));
+  } });
+
+  await scenario(b, 'tables missing', { url: 'https://brain.test/hub.html#money', setup: w => { seed(w); delete w.sb.buys; }, run: async (page) => {
+    await page.waitForSelector('main .err');
+    check('tables missing: says to run the drop 2 SQL file', /07-life-hub-drop2\.sql/.test(await page.locator('main').innerText()));
+  } });
+
   for (const vp of [{ width: 390, height: 844 }]) {
+    for (const sec of ['money', 'people', 'fitness']) await scenario(b, 'phone ' + sec, { vp, url: 'https://brain.test/hub.html#' + sec, run: async (page) => {
+      await page.waitForSelector('main h1'); await page.waitForTimeout(150);
+      check('phone: ' + sec + ' has no horizontal scroll', await noScroll(page));
+      if (sec === 'fitness') for (const t of ['history', 'acts']) { await page.click(`[data-ftab="${t}"]`); await page.waitForTimeout(100); check('phone: fitness ' + t + ' has no horizontal scroll', await noScroll(page)); }
+      if (sec === 'money') { await page.click('[data-mtab="plan"]'); await page.waitForTimeout(100); check('phone: money plan has no horizontal scroll', await noScroll(page)); }
+      if (sec === 'people') { await page.click('[data-ptab="people"]'); await page.waitForTimeout(100); check('phone: people list has no horizontal scroll', await noScroll(page)); }
+      await page.screenshot({ path: path.join(OUT, `shot-hub-${sec}-390.png`), fullPage: true });
+    } });
     await scenario(b, 'phone today', { vp, run: async (page) => {
       await page.waitForSelector('section[aria-label="Today"] .row');
       check('phone: Today has no horizontal scroll', await noScroll(page));
@@ -319,6 +521,13 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
       await page.waitForFunction(() => /Added to the Calendar/.test(document.getElementById('toast').textContent));
       const e = writes(w).pop();
       check('quick add: event POSTs a plan row', e.table === 'plan' && e.body[0].title === 'Footy' && e.body[0].date === add(4) && e.body[0].type === '', e.body);
+      await page.click('[data-mode="buy"]'); await page.fill('#buyForm [name=what]', 'Doormat'); await page.fill('#buyForm [name=rrp]', '$59'); await page.selectOption('#buyForm [name=category]', 'Home'); await page.click('#buyForm button.btn');
+      await page.waitForFunction(() => /buy list/.test(document.getElementById('toast').textContent));
+      const bw = writes(w).pop();
+      check('quick add: new buy POSTs to buys with price and stage', bw.table === 'buys' && bw.body[0].item === 'Doormat' && bw.body[0].rrp === 59 && bw.body[0].category === 'Home' && bw.body[0].stage === 'Researched', bw.body);
+      await page.click('[data-mode="catch"]'); await page.waitForSelector('#evForm');
+      check('quick add: catch-up form starts as a Catch-up', await page.inputValue('#evForm [name=kind]') === 'Catch-up');
+      check('quick add: four section tiles in a 2 by 2 grid', await page.evaluate(() => { const t = [...document.querySelectorAll('.tile:not(.wide)')].map(x => x.getBoundingClientRect()); return t.length === 4 && Math.abs(t[0].width - t[1].width) < 2 && Math.abs(t[0].top - t[1].top) < 2 && Math.abs(t[2].top - t[3].top) < 2; }));
       await page.click('[data-mode="log"]'); await page.waitForSelector('#logForm');
       check('quick add: day log form, no horizontal scroll', await noScroll(page));
       await page.screenshot({ path: path.join(OUT, 'shot-hub-add-390.png'), fullPage: true });

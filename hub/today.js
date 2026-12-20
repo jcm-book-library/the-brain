@@ -60,6 +60,13 @@ function kindFields(kind, was) {
 const personName = id => { const p = (hub.rows.people || []).find(x => x.id === id); return p ? p.name : ''; };
 const peopleIds = p => String((p && p.people) || '').split(';').map(x => x.trim()).filter(Boolean);
 const peopleNames = p => peopleIds(p).map(personName).filter(Boolean).join(', ');
+/* Ticking off an item with people on it counts as contact: last contact moves up to that day (never back, never past today). */
+async function contactMade(ids, day) {
+  if (!ids.length) return;
+  await hub.need(['people']);
+  const d = !day || day > todayIso() ? todayIso() : day;
+  for (const id of ids) { const p = (hub.rows.people || []).find(x => x.id === id); if (p && (!p.last_seen || p.last_seen < d)) await hub.patch('people', p, { last_seen: d }); }
+}
 /* Non-routine plan items on any of the days from a to b, apart from one row. */
 function clashes(a, b, skipRow) {
   if (!a) return [];
@@ -107,10 +114,10 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- the daily record (Today and phone) ---------- */
-function logFormHtml() {
-  const t = todayIso(), r = (hub.rows.log || []).find(x => x.date === t) || {}, pg = pagesOn(t);
+function logFormHtml(t = todayIso()) {
+  const r = (hub.rows.log || []).find(x => x.date === t) || {}, pg = pagesOn(t);
   const num = (n, k, mode) => `<label>${n}<input name="${k}" inputmode="${mode}" value="${r[k] == null ? '' : esc(r[k])}" autocomplete="off"></label>`;
-  return `<form id="logForm" class="form">
+  return `<form id="logForm" class="form" data-date="${t}">
     <div class="sub">Mood</div>
     <div class="moods">${MOODS.map(([k, n, bg]) => `<button type="button" class="mood" data-mood="${k}" aria-pressed="${r.mood === k}" style="background:${bg}">${n}</button>`).join('')}</div>
     <div class="three">${num('Steps', 'steps', 'numeric')}${num('Km', 'km', 'decimal')}${num('Act mins', 'active_mins', 'numeric')}</div>
@@ -120,7 +127,7 @@ function logFormHtml() {
   </form>`;
 }
 async function saveLog(f) {
-  const t = todayIso(), r = (hub.rows.log || []).find(x => x.date === t);
+  const t = f.dataset.date || todayIso(), r = (hub.rows.log || []).find(x => x.date === t);
   const n = k => { const s = f.elements[k].value.replace(/,/g, '').trim(); if (!s) return null; const x = Number(s); return Number.isFinite(x) ? x : null; };
   const m = f.querySelector('.mood[aria-pressed="true"]');
   const ch = { steps: n('steps'), km: n('km'), active_mins: n('active_mins'), mood: m ? m.dataset.mood : '', note: f.elements.note.value.trim() };
@@ -139,11 +146,12 @@ function monthStat(k, label, t) {
     if (v != null) { total += v; n++; }
   }
   const avg = n ? total / n : null, todayDone = (() => { const r = (hub.rows.log || []).find(x => x.date === t); return !!(r && r[k] != null); })();
-  const left = dim - day + (todayDone ? 0 : 1), need = goal && left > 0 ? Math.ceil((goal * (n + left) - total) / left) : null;
+  const left = dim - day + (todayDone ? 0 : 1), need = goal && left > 0 ? (k === 'km' ? Math.ceil((goal * (n + left) - total) / left * 10) / 10 : Math.ceil((goal * (n + left) - total) / left)) : null;
   const pct = goal && avg != null ? Math.round(avg / goal * 100) : null, up = pct != null && pct >= 100;
-  const hint = !goal ? 'No goal set' : avg == null ? 'Nothing logged yet' : need != null && need > goal ? `${nf0(need)} a day for the rest of the month reaches goal` : 'On goal';
+  const nf = k === 'km' ? x => (Math.round(x * 10) / 10).toLocaleString('en-AU', { minimumFractionDigits: 1 }) : nf0;
+  const hint = !goal ? 'No goal set' : avg == null ? 'Nothing logged yet' : need != null && need > goal ? `${nf(need)} a day for the rest of the month reaches goal` : 'On goal';
   return `<div class="stat" data-stat="${k}"><div class="sline"><span class="sname">${label}</span><span class="spct">${pct == null ? '–' : pct + '%'}</span></div>
-    <div class="sfig">${avg == null ? '–' : nf0(avg)} a day${goal ? ' · goal ' + nf0(goal) : ''}</div>
+    <div class="sfig">${avg == null ? '–' : nf(avg)} a day${goal ? ' · goal ' + nf(goal) : ''}</div>
     <div class="bar"><i style="width:${Math.min(100, pct || 0)}%;background:${up ? '#4f9a62' : '#8b78d6'}"></i></div>
     <div class="sub">${esc(hint)}</div></div>`;
 }
@@ -181,15 +189,15 @@ views.today = {
 /* ---------- phone quick-add ---------- */
 const add = { mode: 'jot' };
 views.add = {
-  tables: ['plan', 'log', 'settings', 'notes', 'people'], feed: true,
+  tables: ['plan', 'log', 'settings', 'notes', 'people', 'buys'], feed: true,
   draw(main) {
     const t = todayIso(), tile = (k, sec, label) => `<button type="button" class="tile${add.mode === k ? ' on' : ''}" data-mode="${k}"><span class="tsec">${sec}</span><span class="tlab">${label}</span></button>`;
-    const form = add.mode === 'event' ? eventFormHtml({}, 'evForm') : add.mode === 'log' ? logFormHtml()
+    const form = add.mode === 'event' ? eventFormHtml({}, 'evForm') : add.mode === 'catch' ? eventFormHtml({ _kind: 'Catch-up' }, 'evForm') : add.mode === 'buy' ? buyFormHtml({}, 'buyForm') : add.mode === 'log' ? logFormHtml()
       : `<form id="jotForm" class="form"><label>Note<textarea name="note" rows="5" required></textarea></label><div class="actions"><button class="btn">Save</button></div></form>`;
     main.innerHTML = `<header class="phead"><div><div class="pdate">${esc(longDate(t))}</div>${wxSlot(16)}</div><a href="#today" class="open">Open hub ↗</a></header>
       <div class="tiles"><button type="button" class="tile wide${add.mode === 'jot' ? ' on' : ''}" data-mode="jot"><span class="tlab">Jot a note</span></button>
-        ${tile('event', 'Calendar', 'Event')}${tile('log', 'Today', 'Day log')}</div>
-      <section class="sec pform"><h2>${add.mode === 'event' ? 'New event' : add.mode === 'log' ? 'Day log' : 'Jot a note'}</h2>${form}</section>`;
+        ${tile('event', 'Calendar', 'Event')}${tile('buy', 'Money', 'New buy')}${tile('catch', 'Family &amp; Friends', 'Catch-up')}${tile('log', 'Fitness', 'Today’s numbers')}</div>
+      <section class="sec pform"><h2>${{ event: 'New event', catch: 'New catch-up', buy: 'New buy', log: 'Today’s numbers' }[add.mode] || 'Jot a note'}</h2>${form}</section>`;
   }
 };
 
@@ -203,7 +211,7 @@ document.addEventListener('click', async e => {
   if (tick) {
     const p = (hub.rows.plan || []).find(x => String(x.row_id) === tick.dataset.done); if (!p) return;
     const on = tick.checked; tick.disabled = true;
-    try { await hub.patch('plan', p, { done: on }); tick.closest('.row').classList.toggle('done', on); drawNav(); }
+    try { await hub.patch('plan', p, { done: on }); tick.closest('.row').classList.toggle('done', on); if (on) await contactMade(peopleIds(p), p.end_date || p.date); drawNav(); }
     catch (x) { tick.checked = !on; fail(x); } finally { tick.disabled = false; }
   }
 });
@@ -218,10 +226,11 @@ document.addEventListener('submit', async e => {
       await hub.need(['notes']);
       await hub.add('notes', { id: newId('n'), date: todayIso(), topic: '', note: text });
       el.value = ''; drawNav(); toast('In the Inbox');
-    } else if (f.id === 'logForm') { await saveLog(f); if (route() === 'today') draw(); }
+    } else if (f.id === 'logForm') { await saveLog(f); if (route() === 'today' || route() === 'fitness') draw(); }
     else if (f.id === 'evForm') {
       const p = readEventForm(f); if (!p.title || !p.date) return;
       await hub.need(['plan']); await hub.add('plan', p); f.reset(); drawNav(); toast('Added to the Calendar');
+      if (route() === 'add') draw();
     }
   } catch (x) { fail(x); } finally { if (btn) btn.disabled = false; }
 });
