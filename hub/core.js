@@ -212,9 +212,9 @@ function fillWx() { document.querySelectorAll('[data-wx]').forEach(s => { s.inne
 const SECTIONS = [
   { key: 'today', label: 'Today' },
   { key: 'calendar', label: 'Calendar' },
-  { key: 'money', label: 'Money', later: true },
-  { key: 'people', label: 'Family & Friends', later: true },
-  { key: 'fitness', label: 'Fitness', later: true },
+  { key: 'money', label: 'Money' },
+  { key: 'people', label: 'Family & Friends' },
+  { key: 'fitness', label: 'Fitness' },
   { key: 'notes', label: 'Notes' }
 ];
 const views = {};          // filled by each section file: views[key] = { tables: [...], draw(main) }
@@ -234,6 +234,7 @@ function navCounts() {
   const t = todayIso(), out = {};
   if (hub.rows.plan) { const n = planOn(t).filter(p => !p.done).length; out.calendar = n ? n + ' today' : ''; }
   if (hub.rows.notes) { const n = hub.rows.notes.filter(x => !x.status).length; out.notes = n ? String(n) : ''; }
+  const due = window.peopleDueCount ? window.peopleDueCount() : null; if (due) out.people = due + ' due';
   return out;
 }
 function drawNav() {
@@ -248,12 +249,14 @@ async function draw() {
   const main = $('main');
   if (ui.q) return drawSearch(main);
   const r = route(), v = views[r === 'add' ? 'add' : r];
-  if (!v) { main.innerHTML = `<h1>${esc((SECTIONS.find(s => s.key === r) || {}).label || '')}</h1><p class="muted">Arrives in drop 2. Until then it's in <a href="./index.html">The Brain ↗</a>.</p>`; return; }
+  if (!v) return;
   const need = (v.tables || []).filter(t => !hub.rows[t]);
   if (need.length || (v.feed && !hub.feed)) {
     if (!main.dataset.loading) main.innerHTML = '<p class="muted" id="loading">Loading…</p>';
     try { await Promise.all([hub.need(v.tables || []), v.feed ? hub.needFeed() : null]); }
-    catch (e) { if (e && e.code === 'signin') return; main.innerHTML = `<p class="err">Couldn't load: ${esc((e && e.message) || e)}</p><button type="button" class="btn" data-act="reload">Try again</button>`; return; }
+    catch (e) { if (e && e.code === 'signin') return; const m = String((e && e.message) || e);
+      if (/could not find the table|does not exist|schema cache/i.test(m)) { main.innerHTML = `<h1>${esc((SECTIONS.find(s => s.key === r) || {}).label || '')}</h1><p class="err">This section needs its Supabase tables. Run supabase/07-life-hub-drop2.sql in the SQL Editor, then try again.</p><button type="button" class="btn" data-act="reload">Try again</button>`; return; }
+      main.innerHTML = `<p class="err">Couldn't load: ${esc(m)}</p><button type="button" class="btn" data-act="reload">Try again</button>`; return; }
     if (route() !== r) return;
     drawNav();
   }
@@ -265,12 +268,13 @@ async function drawSearch(main) {
   const q = ui.q.trim().toLowerCase();
   if (!hub.rows.plan || !hub.rows.notes || !hub.rows.people) {
     main.innerHTML = '<p class="muted">Searching…</p>';
-    try { await hub.need(['plan', 'notes', 'people']); } catch (e) { main.innerHTML = `<p class="err">${esc((e && e.message) || e)}</p>`; return; }
+    try { await hub.need(['plan', 'notes', 'people']); await hub.need(['buys']).catch(() => { hub.rows.buys = hub.rows.buys || []; }); } catch (e) { main.innerHTML = `<p class="err">${esc((e && e.message) || e)}</p>`; return; }
     if (!ui.q) return draw();
   }
   const hit = s => String(s || '').toLowerCase().includes(q), res = [];
   (hub.rows.plan || []).filter(p => hit(p.title) || hit(p.notes)).forEach(p => res.push({ sec: 'Calendar', date: p.date, text: p.title, sub: p.notes, href: '#calendar/' + (p.date || '') }));
   (hub.rows.notes || []).filter(n => n.status !== 'gone' && (hit(n.note) || hit(n.topic))).forEach(n => res.push({ sec: 'Notes', date: n.date, text: n.note, sub: n.status === 'kept' ? n.kept_as : n.status === 'sent' ? 'Sent' : 'Inbox', href: '#notes' }));
+  (hub.rows.buys || []).filter(b => hit(b.item) || hit(b.note) || hit(b.project)).forEach(b => res.push({ sec: 'Money', date: b.bought_on || '', text: b.item, sub: [b.category, b.stage].filter(Boolean).join(' · '), href: '#money' }));
   (hub.rows.people || []).filter(p => hit(p.name) || hit(p.notes) || hit(p.groups)).forEach(p => res.push({ sec: 'Family & Friends', date: '', text: p.name, sub: p.groups, href: '#people' }));
   res.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   main.innerHTML = `<header class="head"><h1>Find: ${esc(ui.q)}</h1><button type="button" class="btn ghost" data-act="clearq">Clear</button></header>
@@ -315,5 +319,5 @@ async function start() {
   await draw();
   try { await hub.need(['settings']); } catch (e) {}
   loadWeather().then(fillWx);
-  hub.need(['plan', 'notes']).then(drawNav).catch(() => {});
+  hub.need(['plan', 'notes', 'people']).then(drawNav).catch(() => {});
 }

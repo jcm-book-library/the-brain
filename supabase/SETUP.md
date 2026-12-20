@@ -178,3 +178,21 @@ Safe to run again. What it adds:
 
 - `notes`: `status` (empty = Inbox, `kept`, `sent`, `gone`), `kept_as` (Ideas, Reminder or Save for later), `sent_to` (where a sent note went) and `sorted_at`.
 - `plan`: `people`, the person ids attached to a calendar item.
+
+## Life Hub, drop 2 (Supabase, 2 minutes)
+
+Adds the tables for Money, Family & Friends and Fitness in the Life Hub. The Brain never reads them, and Check and Copy Supabase → Sheet never see them, so the Google Sheet is untouched.
+
+1. Supabase: **SQL Editor**, then **+ New query** (as above).
+2. Open [`07-life-hub-drop2.sql`](07-life-hub-drop2.sql) on GitHub, click **Copy raw file**, paste it into the editor and click **Run**. The result lists five tables, each with `rls_on` = true.
+3. Your data (the buy list and the step history from 2020) comes in a separate file that is not in this repository. Paste it into a new query and click **Run** once, after step 2. It lists how many rows each table holds (buys 122, fitness_history 2192). Running it twice changes nothing.
+
+Safe to run again. What it adds (every table keeps RLS on with the "own rows" policy, nothing for anon):
+
+- `buys`: the Money buy list (item, category, stage Idea / Researched / Slotted / Bought, project, price, needed by, waiting for, link, note, plan it, ★ on the calendar, bought on).
+- `payments`: known payments the Money plan works around (amount, date, from savings).
+- `routes`: walking routes (steps, km, last walked).
+- `activities`: other activities (done, with a date) and the To try list (try).
+- `fitness_history`: daily steps, km, active minutes and pages from before the Log. Read-only in the app; where the Log has a day, the Log wins.
+
+Family & Friends needs no new columns: its rhythm is `people.see_every_days` (7 weekly, 90 a few times a year, 0 ad hoc).

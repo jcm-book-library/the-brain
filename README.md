@@ -43,7 +43,9 @@ Keep the column order. Rows can be added, edited or sorted by hand in the sheet;
 
 ## Life Hub
 
-`hub.html` (live at https://jcm-book-library.github.io/the-brain/hub.html once merged) is the new everyday app, built on the same Supabase data and sign-in. `hub.html#add` is the phone quick-add page: add it to the home screen. Run `supabase/06-life-hub-drop1.sql` once first (see `supabase/SETUP.md`).
+`hub.html` (live at https://jcm-book-library.github.io/the-brain/hub.html once merged) is the new everyday app, built on the same Supabase data and sign-in. `hub.html#add` is the phone quick-add page: add it to the home screen. Run `supabase/06-life-hub-drop1.sql` and `supabase/07-life-hub-drop2.sql` once first (see `supabase/SETUP.md`).
+
+Sections: Today, Calendar, Money (buy list by category and project, and a Plan that spaces marked buys across the next pays), Family & Friends (birthdays, who is due for contact, planned catch-ups, people, the year of birthdays), Fitness (log a day, this month against goals, history from 2020, workouts, walking routes, other activities) and Notes.
 
 ## Testing
 Four suites run the pages in headless Chromium against fakes. Each takes a directory for its screenshots, and all four should pass before every push:
@@ -58,6 +60,6 @@ NODE_PATH=$(npm root -g) node tools/test-hub.js /tmp/shots
 - `tools/test.js`: the whole app in Sheets mode, against a fake in-memory Sheets API.
 - `tools/test-supabase.js`: the app in Supabase mode, against a fake Supabase.
 - `tools/test-copyback.js`: the Supabase to Sheet copy (preview, backups, cell-level writes, read-back).
-- `tools/test-hub.js`: the Life Hub page (sign-in, Today, Notes inbox and sorting, Calendar, quick-add, phone widths), against a fake Supabase.
+- `tools/test-hub.js`: the Life Hub page (sign-in, Today, Notes inbox and sorting, Calendar, Money and its plan maths, Family & Friends, Fitness, quick-add, phone widths), against a fake Supabase. Its page clock is pinned to 14 Oct 2026.
 
 `test.js` can be pinned to a date to check weekday, month-end and year-end behaviour: `BRAIN_TEST_DATE=2026-12-31 NODE_PATH=$(npm root -g) node tools/test.js /tmp/shots`. Without it, the tests use today's date.
