@@ -23,19 +23,24 @@ const plainType = t => String(t || '').replace(/\s*★\s*$/, '').trim();
 const withStar = (t, on) => on ? (plainType(t) + ' ★').trim() : plainType(t);
 const isMulti = p => !!(p.end_date && p.end_date > p.date);
 function normTime(s) {
-  s = (s || '').trim().toLowerCase(); if (!s) return '';
+  s = (s || '').trim().toLowerCase().replace(/\s*\(.*\)\s*$/, '').replace(/\./g, ':'); if (!s) return '';
   const m = s.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?$/); if (!m) return s;
   let h = Number(m[1]), mi = m[2] ? Number(m[2]) : 0;
   if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0;
   return h < 24 && mi < 60 ? `${pad(h)}:${pad(mi)}` : s;
 }
-/* ---------- dates are typed and shown DD/MM/YYYY; the browser's own date field follows the browser's language, so it only
-   supplies the pop-up calendar. dateField() keeps the ISO value in a hidden input under the field's name. ---------- */
-const auDate = s => /^\d{4}-\d{2}-\d{2}/.test(s || '') ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '';
+/* ---------- dates in a field show as "3 Jan 2027" so the order can never be misread; typing 3/1/27, 03-01-2027 or 3 jan 27
+   all work (day first). The browser's own date field follows the browser's language, so it only supplies the pop-up
+   calendar. dateField() keeps the ISO value in a hidden input under the field's name. ---------- */
+const AU_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const auDate = s => /^\d{4}-\d{2}-\d{2}/.test(s || '') ? `${Number(s.slice(8, 10))} ${AU_MON[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : '';
 function parseAu(s) {
   s = String(s || '').trim(); if (!s) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const m = s.match(/^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})(?:\s*[/.\- ]\s*(\d{4}|\d{2}))?$/); if (!m) return null;
+  let m = s.match(/^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})(?:\s*[/.\- ]\s*(\d{4}|\d{2}))?$/);
+  const w = s.match(/^(\d{1,2})(?:st|nd|rd|th)?\s*[/.\- ]?\s*([a-z]{3,9})\.?(?:\s*[/.\-, ]\s*(\d{4}|\d{2}))?$/i);
+  if (!m && w) { const i = AU_MON.findIndex(x => x.toLowerCase() === w[2].slice(0, 3).toLowerCase()); if (i >= 0) m = [s, w[1], String(i + 1), w[3]]; }
+  if (!m) return null;
   const d = Number(m[1]), mo = Number(m[2]); let y = m[3] ? Number(m[3]) : new Date().getFullYear(); if (y < 100) y += 2000;
   const dt = new Date(y, mo - 1, d);
   return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? iso(dt) : null;
@@ -43,7 +48,7 @@ function parseAu(s) {
 const CAL_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 function dateField(name, value, o = {}) {
   const v = /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : '';
-  return `<span class="datef"><input name="${name}_au" value="${auDate(v)}" placeholder="DD/MM/YYYY" inputmode="numeric" autocomplete="off" data-dateau="${name}"${o.required ? ' required' : ''}${o.aria ? ` aria-label="${esc(o.aria)}"` : ''}>`
+  return `<span class="datef"><input name="${name}_au" value="${auDate(v)}" placeholder="3 Jan 2027" autocomplete="off" data-dateau="${name}"${o.required ? ' required' : ''}${o.aria ? ` aria-label="${esc(o.aria)}"` : ''}>`
     + `<button type="button" class="datebtn" data-datepick="${name}" aria-label="Pick a date">${CAL_ICON}</button>`
     + `<input type="date" class="datepick" tabindex="-1" aria-hidden="true" value="${v}"><input type="hidden" name="${name}" value="${v}"></span>`;
 }
@@ -55,7 +60,7 @@ function setDateField(wrap, isoVal, from) {
 }
 document.addEventListener('input', e => {
   const t = e.target, wrap = t.closest && t.closest('.datef'); if (!wrap) return;
-  if (t.matches('[data-dateau]')) { const v = parseAu(t.value); t.setCustomValidity(v === null ? 'Type the date as DD/MM/YYYY' : ''); setDateField(wrap, v || '', 'text'); }
+  if (t.matches('[data-dateau]')) { const v = parseAu(t.value); t.setCustomValidity(v === null ? 'Type the date day first, like 3/1/2027 or 3 Jan 2027' : ''); setDateField(wrap, v || '', 'text'); }
   else if (t.classList.contains('datepick')) { wrap.querySelector('[data-dateau]').setCustomValidity(''); setDateField(wrap, t.value, 'pick'); }
 });
 document.addEventListener('change', e => { const t = e.target; if (t.classList && t.classList.contains('datepick')) { t.closest('.datef').querySelector('[data-dateau]').setCustomValidity(''); setDateField(t.closest('.datef'), t.value, 'pick'); } });
@@ -65,10 +70,11 @@ document.addEventListener('click', e => {
   const p = b.parentNode.querySelector('.datepick');
   try { p.showPicker(); } catch (x) { p.focus(); p.click(); }
 });
+/* Times show 24-hour with the 12-hour time in brackets: "19:15 (7:15pm)". Forms hold the plain "19:15". */
 function showTime(t) {
   const m = /^(\d{2}):(\d{2})$/.exec(t || ''); if (!m) return t || '';
   const h = Number(m[1]), ap = h < 12 ? 'am' : 'pm', h12 = h % 12 || 12;
-  return h12 + (m[2] === '00' ? '' : ':' + m[2]) + ap;
+  return `${m[1]}:${m[2]} (${h12}${m[2] === '00' ? '' : ':' + m[2]}${ap})`;
 }
 
 /* ---------- Supabase sign-in (shared by every jcm-book-library app: one session, refreshes inside one Web Lock) ---------- */
@@ -199,7 +205,9 @@ const hub = {
 
 /* ---------- shared derived data ---------- */
 const planOn = d => (hub.rows.plan || []).filter(p => p.date && p.date <= d && (p.end_date || p.date) >= d)
-  .sort((a, b) => CATS.indexOf(a.category) - CATS.indexOf(b.category) || (a.time || '99').localeCompare(b.time || '99') || String(a.title).localeCompare(String(b.title)));
+  .sort((a, b) => (isMulti(b) - isMulti(a)) || (a.time || '99').localeCompare(b.time || '99') || CATS.indexOf(a.category) - CATS.indexOf(b.category) || String(a.title).localeCompare(String(b.title)));
+/* A day's item as one line, time first: "7:15pm BBL". */
+const timedLabel = p => (p.time && !isMulti(p) ? showTime(p.time) + ' ' : '') + (hasStar(p.type) ? '★ ' : '') + p.title;
 function paydays(from, days) {
   const a = String(hub.setting('payday_anchor', '2026-01-09')).slice(0, 10), every = Number(hub.setting('payday_every', 14)) || 14, out = [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(a)) return out;

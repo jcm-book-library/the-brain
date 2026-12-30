@@ -23,7 +23,7 @@ function dayItems(d) {
   (hub.rows.people || []).forEach(p => { const b = nextBday(p, d); if (b && b.date === d) out.push({ label: p.name + (b.turning ? ' turns ' + b.turning : '’s birthday'), kind: 'Birthday' }); });
   rest.filter(p => !isRoutine(p)).concat(rest.filter(isRoutine)).forEach(p => {
     const who = peopleNames(p);
-    out.push({ label: (hasStar(p.type) ? '★ ' : '') + p.title + (p.time && !isMulti(p) ? ', ' + showTime(p.time) : '') + (who ? ' · ' + who : ''), kind: isRoutine(p) ? 'Routine' : kindOf(p), row: p.row_id, done: p.done });
+    out.push({ label: timedLabel(p) + (who ? ' · ' + who : ''), kind: isRoutine(p) ? 'Routine' : kindOf(p), row: p.row_id, done: p.done });
   });
   return out;
 }
