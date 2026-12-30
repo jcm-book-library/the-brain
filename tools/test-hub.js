@@ -11,6 +11,7 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 // The page clock is pinned to a quiet mid-week day so week, holiday and payday checks never depend on when the tests run.
 const today = new Date(2026, 9, 14, 10, 0, 0), T = iso(today), NOW = today.getTime();
 const add = n => { const d = new Date(today); d.setDate(d.getDate() + n); return iso(d); };
+const au = s => s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4); // how the Hub shows and takes dates
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jwt = (email = 'me@example.com') => 'x.' + b64u({ email, sub: 'u1' }) + '.y';
 const GOOD = jwt(), FRESH = jwt() + 'f';
@@ -209,7 +210,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.locator('.note').filter({ hasText: 'Book the car service' }).locator('[data-send]').click();
     await page.waitForSelector('#sendForm');
     check('send to Calendar: form prefilled with the note', await page.inputValue('#sendForm [name=title]') === 'Book the car service');
-    await page.fill('#sendForm [name=date]', add(9)); await page.fill('#sendForm [name=time]', '9am'); await page.selectOption('#sendForm [name=kind]', 'Event');
+    await page.fill('#sendForm [name=date_au]', au(add(9))); await page.fill('#sendForm [name=time]', '9am'); await page.selectOption('#sendForm [name=kind]', 'Event');
     await page.click('#sendForm button.btn');
     await page.waitForFunction(() => /Calendar,/.test((document.querySelector('section[aria-label="Just moved"]') || {}).textContent || ''));
     const ws = writes(w), pp = ws[ws.length - 2], np = ws[ws.length - 1];
@@ -251,7 +252,17 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     const g0 = gets(w);
     await page.locator(`[data-addon="${add(2)}"]`).click();
     check('tap a day: the panel takes that date', await page.inputValue('#calAdd [name=date]') === add(2));
-    check('clash line names what else is on', /On that day: Dentist/.test(await page.locator('#calAdd [data-clash]').innerText()), await page.locator('#calAdd [data-clash]').innerText());
+    const onDay = () => page.locator('#calAdd [data-clash]').innerText();
+    check('on that day: a list naming what else is on', /On that day[\s\S]*Dentist, 3pm/i.test(await onDay()) && await page.locator('#calAdd .onlist li').count() >= 1, await onDay());
+    check('dates: the field shows DD/MM/YYYY, never the browser\'s own order', await page.inputValue('#calAdd [name=date_au]') === au(add(2)) && await page.locator('#calAdd input[type=date]').count() === 2 && await page.evaluate(() => [...document.querySelectorAll('#calAdd input[type=date]')].every(i => i.getAttribute('aria-hidden') === 'true')));
+    await page.fill('#calAdd [name=date_au]', au(add(20)));
+    check('dates: typing DD/MM/YYYY sets the date and refreshes what\'s on', await page.inputValue('#calAdd [name=date]') === add(20) && /Concert/.test(await onDay()), [await page.inputValue('#calAdd [name=date]'), await onDay()]);
+    await page.fill('#calAdd [name=date_au]', '31/02/2027');
+    check('dates: an impossible date is refused, not guessed', await page.evaluate(() => !document.querySelector('#calAdd [name=date_au]').checkValidity()) && await page.inputValue('#calAdd [name=date]') === '');
+    await page.fill('#calAdd [name=date_au]', add(2).slice(8) + '-' + add(2).slice(5, 7) + '-' + add(2).slice(2, 4));
+    await page.locator('#calAdd [name=title]').focus();
+    check('dates: D-M-YY is read too and tidied to DD/MM/YYYY', await page.inputValue('#calAdd [name=date]') === add(2) && await page.inputValue('#calAdd [name=date_au]') === au(add(2)), await page.inputValue('#calAdd [name=date_au]'));
+    check('dates: parsing is day first', await page.evaluate(() => [parseAu('3/4/2027'), parseAu('03/04/27'), parseAu('13/13/2027'), parseAu('2027-01-05'), parseAu('')].join('|')) === '2027-04-03|2027-04-03||2027-01-05|');
     await page.fill('#calAdd [name=title]', 'Lunch'); await page.fill('#calAdd [name=time]', '12:30pm'); await page.selectOption('#calAdd [name=kind]', 'Catch-up');
     await page.fill('#calAdd [name=who]', 'Sam'); await page.press('#calAdd [name=who]', 'Enter');
     check('people: Sam attached as a chip', (await page.locator('#calAdd .pchips').innerText()).includes('Sam'));
@@ -277,6 +288,22 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.waitForFunction(() => !/Lunch/.test(document.querySelector('.wk.open').textContent));
     check('delete removes one row', writes(w).pop().method === 'DELETE' && !w.sb.plan.some(p => p.title === 'Lunch'));
     check('calendar: no reload after saves', gets(w) === g0, [g0, gets(w)]);
+
+    const busy = await page.evaluate(() => [...document.querySelectorAll('.wk:not(.open) button.dots')].find(b => b.querySelector('i')).dataset.calday);
+    await page.click(`.wk:not(.open) button.dots[data-calday="${busy}"]`); await page.waitForSelector('.dayp');
+    const dp = await page.locator('.dayp').innerText();
+    check('day panel: a dotted day opens underneath its week with everything in full', await page.locator('.dayp').count() === 1 && /Concert, 7pm|Overseas trip|Pay day|birthday|turns/i.test(dp) && await page.locator(`.cell.sel[data-calday="${busy}"]`).count() === 1, dp);
+    check('day panel: spans the week under its days', await page.evaluate(d => { const p = document.querySelector('.dayp').getBoundingClientRect(), wk = document.querySelector('.dayp').parentElement, cells = [...wk.querySelectorAll('.cell')].map(c => c.getBoundingClientRect()); return Math.abs(p.left - cells[0].left) < 2 && Math.abs(p.right - cells[6].right) < 2 && p.top > cells[0].bottom - 1; }, busy));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-daypanel.png'), fullPage: true });
+    await page.click('.dayp [data-addon]');
+    check('day panel: Add on this day fills the form with that date', await page.inputValue('#calAdd [name=date]') === busy && await page.inputValue('#calAdd [name=date_au]') === au(busy));
+    await page.click('.dayp .linkbtn[data-calday]');
+    check('day panel: Close hides it', await page.locator('.dayp').count() === 0);
+    await page.click(`.wk.open .cell[data-calday="${add(2)}"]`, { position: { x: 60, y: 150 } }); await page.waitForSelector('.dayp');
+    check('day panel: a day in the open week opens too', /Dentist \(moved\)/.test(await page.locator('.dayp').innerText()));
+    await page.locator('.dayp [data-calitem]').filter({ hasText: 'Dentist' }).click(); await page.waitForSelector('#calEdit');
+    check('day panel: tapping an item edits it', await page.inputValue('#calEdit [name=title]') === 'Dentist (moved)');
+    await page.click('#calEdit [data-act="evCancel"]');
 
     await page.click('[data-calmove="28"]');
     check('later: moves four weeks, back-to-this-week shows', /From/.test(await page.locator('.calmain .head').innerText()) && await page.locator('[data-calmove="0"]').count() === 1);
@@ -363,7 +390,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.click('[data-mact="planit"]'); await page.waitForTimeout(200);
     let c = writes(w).pop();
     check('plan it: PATCH plan_it and stage Slotted', c.method === 'PATCH' && c.table === 'buys' && c.body.plan_it === true && c.body.stage === 'Slotted', c.body);
-    await page.click('[data-mact="star"]'); await page.fill('#starForm [name=d]', add(12)); await page.click('#starForm button.btn');
+    await page.click('[data-mact="star"]'); await page.fill('#starForm [name=d_au]', au(add(12))); await page.click('#starForm button.btn');
     await page.waitForFunction(() => /On the calendar/.test(document.getElementById('toast').textContent));
     const ws = writes(w), sp = ws[ws.length - 2], sb2 = ws[ws.length - 1];
     check('★ put on calendar: plan item with ★, then the buy points at it', sp.table === 'plan' && sp.method === 'POST' && /★$/.test(sp.body[0].type) && sp.body[0].date === add(12) && sb2.table === 'buys' && sb2.body.starred === true && sb2.body.plan_id === sp.body[0].id && sb2.body.star_date === add(12), [sp.body, sb2.body]);
@@ -393,6 +420,58 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     check('money: only buys, plan and payments written', writes(w).every(x => ['buys', 'plan', 'payments'].includes(x.table)), writes(w).map(x => x.table));
   } });
 
+  await scenario(b, 'push to tomorrow', { setup: w => { seed(w);
+      w.insert('plan', { id: 'e8', date: T, end_date: null, time: '', title: 'Buy: Toaster', category: 'Home', type: 'Buy ★', done: false, countdown: false, notes: '$120' });
+      Object.assign(w.sb.buys.find(x => x.id === 'b3'), { starred: true, star_date: T, plan_id: 'e8' }); }, run: async (page, w) => {
+    await page.waitForSelector('section[aria-label="Today"] .row');
+    const sec = () => page.locator('section[aria-label="Today"]');
+    check('tomorrow: a button on open single-day items only, none on done ones', await sec().locator('.row').filter({ hasText: 'Dinner with Jo' }).locator('[data-push]').count() === 1 && await sec().locator('.row').filter({ hasText: 'Office' }).locator('[data-push]').count() === 0);
+    check('tomorrow: rows still line up (same right edge for tags)', await page.evaluate(() => { const t = [...document.querySelectorAll('section[aria-label="Today"] .row .tag')].map(x => Math.round(x.getBoundingClientRect().right)); return t.length > 2 && t.every(x => x === t[0]); }));
+    const g0 = gets(w);
+    await sec().locator('.row').filter({ hasText: 'Dinner with Jo' }).locator('[data-push]').click();
+    await page.waitForFunction(() => /Moved to tomorrow/.test(document.getElementById('toast').textContent));
+    let c = writes(w).pop();
+    check('tomorrow: one PATCH moving the date a day on', c.method === 'PATCH' && c.table === 'plan' && JSON.stringify(c.body) === JSON.stringify({ date: add(1) }) && c.query === '?row_id=eq.' + w.sb.plan.find(x => x.id === 'e7').row_id, c);
+    check('tomorrow: gone from Today, shown under tomorrow, no reload', !(await sec().innerText()).includes('Dinner with Jo') && (await page.locator('.six .day').first().innerText()).includes('Dinner with Jo') && gets(w) === g0);
+    await sec().locator('.row').filter({ hasText: 'Buy: Toaster' }).locator('[data-push]').click();
+    await page.waitForFunction(() => /Moved to tomorrow: Buy/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('tomorrow: a ★ from Money moves its buy\'s date too', c.table === 'buys' && c.body.star_date === add(1) && w.sb.buys.find(x => x.id === 'b3').star_date === add(1), c);
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-today-push.png'), fullPage: true });
+  } });
+
+  await scenario(b, 'money staples', { url: 'https://brain.test/hub.html#money', setup: w => { seed(w);
+      w.insert('buys', { id: 'b7', item: 'Dish soap', category: 'Home', stage: 'Bought', rrp: 6, qty: 1, paid: 6, bought_on: add(-10), plan_it: false, starred: false, staple: true }); }, run: async (page, w) => {
+    await page.waitForSelector('.cards');
+    await page.click('.card[data-mcat="Home"]'); await page.waitForSelector('section[aria-label="Products"]');
+    check('staples: a bought staple stays out of its category', !(await page.locator('main').innerText()).includes('Dish soap'));
+    await page.click('[data-mtab="staples"]'); await page.waitForSelector('section[aria-label="Staples"]');
+    check('staples: its own tab, two equal halves', /Dish soap/.test(await page.locator('section[aria-label="Staples"]').innerText()) && await page.evaluate(() => { const a = document.querySelector('section[aria-label="Staples"]').getBoundingClientRect(), b = document.querySelector('section[aria-label="On the buy list"]').getBoundingClientRect(); return Math.abs(a.width - b.width) < 2 && Math.abs(a.top - b.top) < 2; }));
+    const soap = w.sb.buys.find(x => x.id === 'b7').row_id;
+    await page.click(`[data-mopen="${soap}"]`); await page.click('[data-mact="again"]');
+    await page.waitForFunction(() => /Back on the buy list/.test(document.getElementById('toast').textContent));
+    let c = writes(w).pop();
+    check('need another: the same row goes back on the buy list, last bought kept', c.method === 'PATCH' && c.body.stage === 'Researched' && !('bought_on' in c.body) && !('staple' in c.body), c.body);
+    check('need another: shown under On the buy list', /Dish soap/.test(await page.locator('section[aria-label="On the buy list"]').innerText()) && !/Dish soap/.test(await page.locator('section[aria-label="Staples"]').innerText()));
+    check('need another: card shows Last bought', /Last bought/.test(await page.locator('.brow.open').innerText()));
+    await page.click('[data-mact="bought"]'); await page.waitForFunction(() => /Bought: Dish soap/.test(document.getElementById('toast').textContent));
+    check('bought again: back in Staples', /Dish soap/.test(await page.locator('section[aria-label="Staples"]').innerText()));
+    await page.screenshot({ path: path.join(OUT, 'shot-hub-money-staples.png'), fullPage: true });
+    await page.click('[data-mtab="items"]'); await page.click('[data-mcat=""]'); await page.click('.card[data-mcat="Office & Tech"]'); await page.waitForSelector('section[aria-label="Bought"]');
+    await page.click('[data-mopen="' + w.sb.buys.find(x => x.id === 'b6').row_id + '"]'); await page.click('[data-mact="staple"]');
+    await page.waitForFunction(() => /In Staples: MacBook/.test(document.getElementById('toast').textContent));
+    c = writes(w).pop();
+    check('keep as staple: PATCH staple on a bought item; it leaves the Bought list', JSON.stringify(c.body) === '{"staple":true}' && !(await page.locator('main').innerText()).includes('MacBook'), c.body);
+  } });
+
+  await scenario(b, 'staples column missing', { url: 'https://brain.test/hub.html#money', run: async (page, w) => {
+    await page.route(SBU + '/rest/v1/buys?*', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST204', message: "Could not find the 'staple' column of 'buys' in the schema cache" }) }) : r.fallback());
+    await page.waitForSelector('.cards'); await page.click('.card[data-mcat="Office & Tech"]'); await page.waitForSelector('section[aria-label="Bought"]');
+    await page.click('[data-mopen="' + w.sb.buys.find(x => x.id === 'b6').row_id + '"]'); await page.click('[data-mact="staple"]');
+    await page.waitForFunction(() => /09-life-hub-staples/.test(document.getElementById('toast').textContent));
+    check('staples before 09 is run: says which SQL file to run', true);
+  } });
+
   await scenario(b, 'people', { url: 'https://brain.test/hub.html#people', run: async (page, w) => {
     await page.waitForSelector('section[aria-label="Due for contact"]');
     const bd = await page.locator('section[aria-label="Birthdays next 30 days"]').innerText(), due = await page.locator('section[aria-label="Due for contact"]').innerText();
@@ -405,7 +484,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     const ella = w.sb.people.find(p => p.id === 'p3');
     await page.click('[data-plan="' + ella.row_id + '"]'); await page.waitForSelector('#catchForm');
     check('plan a catch-up: form with Ella attached, kind Catch-up', await page.inputValue('#catchForm [name=people]') === 'p3' && await page.inputValue('#catchForm [name=kind]') === 'Catch-up');
-    await page.fill('#catchForm [name=date]', add(6)); await page.click('#catchForm button.btn');
+    await page.fill('#catchForm [name=date_au]', au(add(6))); await page.click('#catchForm button.btn');
     await page.waitForFunction(() => /Nobody is due/.test(document.querySelector('section[aria-label="Due for contact"]').textContent));
     let c = writes(w).pop();
     check('plan a catch-up: POST plan with Ella, and she leaves Due', c.table === 'plan' && c.body[0].people === 'p3' && c.body[0].type === 'Catch up' && c.body[0].date === add(6), c.body);
@@ -509,6 +588,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await scenario(b, 'phone today', { vp, run: async (page) => {
       await page.waitForSelector('section[aria-label="Today"] .row');
       check('phone: Today has no horizontal scroll', await noScroll(page));
+      check('phone: Tomorrow button fits on the row', await page.locator('section[aria-label="Today"] [data-push]').count() >= 1 && await page.evaluate(() => [...document.querySelectorAll('section[aria-label="Today"] [data-push]')].every(b => b.getBoundingClientRect().right <= window.innerWidth)));
       await page.screenshot({ path: path.join(OUT, 'shot-hub-today-390.png'), fullPage: true });
     } });
     await scenario(b, 'phone add', { vp, url: 'https://brain.test/hub.html#add', run: async (page, w) => {
@@ -517,7 +597,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
       await page.fill('#jotForm textarea', 'From the phone'); await page.click('#jotForm button');
       await page.waitForFunction(() => /In the Inbox/.test(document.getElementById('toast').textContent));
       check('quick add: jot POSTs a note to the Inbox', writes(w).pop().body[0].note === 'From the phone');
-      await page.click('[data-mode="event"]'); await page.fill('#evForm [name=title]', 'Footy'); await page.fill('#evForm [name=date]', add(4)); await page.click('#evForm button.btn');
+      await page.click('[data-mode="event"]'); await page.fill('#evForm [name=title]', 'Footy'); await page.fill('#evForm [name=date_au]', au(add(4))); await page.click('#evForm button.btn');
       await page.waitForFunction(() => /Added to the Calendar/.test(document.getElementById('toast').textContent));
       const e = writes(w).pop();
       check('quick add: event POSTs a plan row', e.table === 'plan' && e.body[0].title === 'Footy' && e.body[0].date === add(4) && e.body[0].type === '', e.body);
@@ -537,6 +617,14 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
       check('phone: Calendar weeks have no horizontal scroll', await noScroll(page));
       check('phone: add panel hidden until Add', await page.locator('.calpanel').isHidden());
       await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-390.png'), fullPage: true });
+      const busy = await page.evaluate(() => [...document.querySelectorAll('.wk:not(.open) button.dots')].find(b => b.querySelector('i')).dataset.calday);
+      await page.click(`.wk:not(.open) button.dots[data-calday="${busy}"]`); await page.waitForSelector('.dayp');
+      check('phone: day panel opens full width, no horizontal scroll', await noScroll(page) && await page.evaluate(() => { const p = document.querySelector('.dayp').getBoundingClientRect(), wk = document.querySelector('.dayp').parentElement.getBoundingClientRect(); return Math.abs(p.width - wk.width) < 2; }));
+      await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-daypanel-390.png'), fullPage: true });
+      await page.click('.dayp [data-addon]'); await page.waitForSelector('#calAdd');
+      check('phone: Add on this day opens the form with that date', await page.locator('.calpanel').isVisible() && await page.inputValue('#calAdd [name=date]') === busy && await noScroll(page));
+      await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-add-390.png'), fullPage: true });
+      await page.click('[data-calpanel]'); await page.waitForFunction(() => !document.querySelector('.calwrap.panel-open'));
       await page.click('[data-calpanel]'); await page.waitForSelector('#calAdd');
       check('phone: Add opens the panel, no horizontal scroll', await noScroll(page));
       for (const v of ['months', 'year']) { await page.click(`[data-calview="${v}"]`); await page.waitForTimeout(100); check('phone: ' + v + ' has no horizontal scroll', await noScroll(page)); }

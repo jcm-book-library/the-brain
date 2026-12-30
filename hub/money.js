@@ -1,5 +1,5 @@
 /* Life Hub: Money. Items (the buy list by category, with projects) and Plan (the planned buys spaced across the next pays).
-   Tables from supabase/07-life-hub-drop2.sql: buys, payments. Nothing about the plan is stored: it is worked out each time,
+   Tables from supabase/07-life-hub-drop2.sql: buys, payments (buys.staple from 09-life-hub-staples.sql). Nothing about the plan is stored: it is worked out each time,
    so a slot that passes unbought simply moves on. */
 'use strict';
 
@@ -10,6 +10,8 @@ const moneyUi = { tab: 'items', cat: null, open: null, q: '', adding: false, edi
 const money$ = n => n == null || n === '' ? '' : '$' + Number(n).toLocaleString('en-AU', { maximumFractionDigits: Number(n) % 1 ? 2 : 0 });
 const priceOf = b => b.rrp == null ? null : Number(b.rrp) * (Number(b.qty) || 1);
 const notBought = b => b.stage !== 'Bought';
+/* A staple once bought lives in Staples only; on the buy list again it shows in its category like any buy. */
+const inStaples = b => !!b.staple && !notBought(b);
 const mset = (k, d) => { const v = Number(hub.setting(k, d)); return Number.isFinite(v) ? v : d; };
 
 /* ---------- the plan: place each marked buy in a pay (pure: rows in, columns out) ---------- */
@@ -67,7 +69,7 @@ function buyFormHtml(b = {}, id = 'buyForm') {
     ${full ? `<div class="two"><label>Stage<select name="stage">${STAGES.map(s => `<option${s === b.stage ? ' selected' : ''}>${s}</option>`).join('')}</select></label>${inp('Lowest sale seen', 'sale_low', ' inputmode="decimal"')}</div>
     <div class="two">${inp('Waiting for', 'waiting_for', ' list="waitList"')}${inp('Needed by', 'needed_by')}</div>
     <datalist id="waitList"><option value="Sale"><option value="Release"><option value="Research"></datalist>
-    <div class="two"><label>Needed by date<input type="date" name="needed_date" value="${esc(b.needed_date || '')}"></label>${inp('Order in project', 'sort_order', ' inputmode="numeric"')}</div>
+    <div class="two"><label>Needed by date${dateField('needed_date', b.needed_date || '')}</label>${inp('Order in project', 'sort_order', ' inputmode="numeric"')}</div>
     <div class="two">${inp('Qty', 'qty', ' inputmode="numeric"')}${inp('Room', 'room')}</div>` : ''}
     ${inp('Note (optional)', 'note')}
     <div class="actions"><button class="btn">Save</button>${full || id === 'buyAdd' ? '<button type="button" class="btn ghost" data-mact="cancel">Cancel</button>' : ''}${full ? `<button type="button" class="linkbtn danger" data-mact="delete" data-row="${b.row_id}">Delete</button>` : ''}</div>
@@ -89,15 +91,15 @@ function buyRow(b) {
   else if (open) {
     const slot = b.plan_it && notBought(b) ? slotOf(b) : null;
     const facts = [['RRP', money$(b.rrp) + (Number(b.qty) > 1 ? ' × ' + b.qty : '')], ['Lowest sale seen', money$(b.sale_low)], ['Stage', b.stage], ['Waiting for', b.waiting_for], ['Project', b.project], ['Needed by', [b.needed_by, b.needed_date && fmt(b.needed_date, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')],
-      ['Planned for', b.plan_it && notBought(b) ? (slot ? 'Pay, ' + fmt(slot, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Not placed yet (see Plan)') : ''], ['Bought', b.bought_on ? fmt(b.bought_on, { day: 'numeric', month: 'short', year: 'numeric' }) + (b.paid != null ? ' · ' + money$(b.paid) : '') : ''],
+      ['Planned for', b.plan_it && notBought(b) ? (slot ? 'Pay, ' + fmt(slot, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Not placed yet (see Plan)') : ''], [notBought(b) ? 'Last bought' : 'Bought', b.bought_on ? fmt(b.bought_on, { day: 'numeric', month: 'short', year: 'numeric' }) + (b.paid != null ? ' · ' + money$(b.paid) : '') : ''],
       ['Link', b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">Shop ↗</a>` : ''], ['Note', esc(b.note || '')]];
     card = `<div class="bcard"><dl class="facts">${facts.filter(f => f[1]).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Link' || k === 'Note' ? v : esc(v)}</dd>`).join('')}</dl>
-      ${moneyUi.starFor === b.row_id ? `<form id="starForm" class="line" data-row="${b.row_id}"><input type="date" name="d" required aria-label="Date for the calendar" value="${esc(b.needed_date || todayIso())}"><button class="btn">Put on calendar</button><button type="button" class="btn ghost" data-mact="unstarpick">Cancel</button></form>` : ''}
+      ${moneyUi.starFor === b.row_id ? `<form id="starForm" class="line" data-row="${b.row_id}">${dateField('d', b.needed_date || todayIso(), { required: true, aria: 'Date for the calendar' })}<button class="btn">Put on calendar</button><button type="button" class="btn ghost" data-mact="unstarpick">Cancel</button></form>` : ''}
       ${notBought(b) ? `<div class="actions wrap">${b.starred ? `<button type="button" class="chip on" data-mact="unstar" data-row="${b.row_id}">★ ${b.star_date ? esc(fmt(b.star_date, { day: 'numeric', month: 'short' })) : 'On calendar'} · Remove</button>` : `<button type="button" class="chip" data-mact="star" data-row="${b.row_id}">★ Put on calendar</button>`}
         <button type="button" class="chip${b.plan_it ? ' on' : ''}" data-mact="planit" data-row="${b.row_id}">${b.plan_it ? 'Planned ✓' : 'Plan it'}</button>
         <button type="button" class="chip" data-mact="bought" data-row="${b.row_id}">Bought</button>
         <button type="button" class="linkbtn" data-mact="edit" data-row="${b.row_id}">Edit</button></div>`
-      : `<div class="actions wrap"><button type="button" class="chip" data-mact="unbuy" data-row="${b.row_id}">Not bought after all</button><button type="button" class="linkbtn" data-mact="edit" data-row="${b.row_id}">Edit</button></div>`}</div>`;
+      : `<div class="actions wrap">${b.staple ? `<button type="button" class="chip" data-mact="again" data-row="${b.row_id}">Need another</button>` : ''}<button type="button" class="chip${b.staple ? ' on' : ''}" data-mact="staple" data-row="${b.row_id}">${b.staple ? 'Staple ✓' : 'Keep as staple'}</button><button type="button" class="chip" data-mact="unbuy" data-row="${b.row_id}">Not bought after all</button><button type="button" class="linkbtn" data-mact="edit" data-row="${b.row_id}">Edit</button></div>`}</div>`;
   }
   return `<div class="brow${open ? ' open' : ''}"><button type="button" class="row as-btn" data-mopen="${b.row_id}" aria-expanded="${open}"><span class="star">${b.starred ? '★' : ''}</span>
     <span class="grow">${esc(b.item)}${sub ? `<span class="muted"> · ${esc(sub)}</span>` : ''}</span><span class="tag t-${b.stage === 'Bought' ? 'oth' : b.stage === 'Idea' ? 'work' : 'home'}">${esc(b.stage)}</span><span class="price">${esc(money$(priceOf(b)))}</span></button>${card}</div>`;
@@ -111,7 +113,7 @@ function catCards(all) {
       <span class="sub">${projects.length ? 'Projects: ' + esc(projects.join(', ')) : ' '}</span><span class="cnext">${next ? 'Next: ' + esc(next.item) : 'Nothing to buy'}</span></button>`; }).join('')}</div>`;
 }
 function catHtml(all, c) {
-  const list = all.filter(b => (b.category || 'Other') === c), open = list.filter(notBought), bought = list.filter(b => !notBought(b));
+  const list = all.filter(b => (b.category || 'Other') === c), open = list.filter(notBought), bought = list.filter(b => !notBought(b) && !b.staple);
   const byP = {}; open.filter(b => b.project).forEach(b => { (byP[b.project] = byP[b.project] || []).push(b); });
   const sortP = (a, b) => (Number(a.sort_order) || 999) - (Number(b.sort_order) || 999) || a.row_id - b.row_id, sortI = (a, b) => (Number(a.priority) || 9) - (Number(b.priority) || 9) || (priceOf(a) || 0) - (priceOf(b) || 0) || a.row_id - b.row_id;
   const loose = open.filter(b => !b.project), prods = loose.filter(b => b.stage !== 'Idea').sort(sortI), ideas = loose.filter(b => b.stage === 'Idea').sort(sortI);
@@ -123,6 +125,11 @@ function catHtml(all, c) {
     <section class="sec" aria-label="Ideas"><div class="h2line"><h2>Ideas</h2><span class="sub">${ideas.length}</span></div>${ideas.map(buyRow).join('') || '<p class="muted">None.</p>'}</section></div>
     ${bought.length ? `<section class="sec" aria-label="Bought"><div class="h2line"><h2>Bought</h2><span class="sub">${bought.length}</span></div>${bought.sort((a, b) => String(b.bought_on || '').localeCompare(String(a.bought_on || ''))).map(buyRow).join('')}</section>` : ''}`;
 }
+function staplesHtml(all) {
+  const st = all.filter(b => b.staple), stocked = st.filter(inStaples).sort((a, b) => String(a.item).localeCompare(String(b.item))), need = st.filter(notBought).sort((a, b) => String(a.item).localeCompare(String(b.item)));
+  return `<div class="pair"><section class="sec" aria-label="Staples"><div class="h2line"><h2>Staples</h2><span class="sub">${stocked.length}</span></div>${stocked.map(buyRow).join('') || '<p class="muted">None yet. Mark a bought item Keep as staple.</p>'}</section>
+    <section class="sec" aria-label="On the buy list"><div class="h2line"><h2>On the buy list</h2><span class="sub">${need.length}</span></div>${need.map(buyRow).join('') || '<p class="muted">None.</p>'}</section></div>`;
+}
 function planHtml() {
   const { cols, tray } = thePlan(), t = todayIso(), pays = (hub.rows.payments || []).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   const line = l => `<div class="pline${l.savings ? ' muted' : ''}"><span class="amt">${esc(money$(l.amt))}</span><span class="grow">${l.star ? '★ ' : ''}${esc(l.what)}${l.part ? ' · Pay in 4, ' + l.part : ''}${l.savings ? ' · from savings' : ''}</span></div>`;
@@ -132,7 +139,7 @@ function planHtml() {
     <section class="sec" aria-label="Not placed yet"><div class="h2line"><h2>Marked to plan, not placed yet</h2><span class="sub">${tray.length}</span></div>
       ${tray.map(x => `<div class="row wraprow"><span class="grow">${esc(x.b.item)}${priceOf(x.b) != null ? ' · ' + money$(priceOf(x.b)) : ''}${x.b.needed_by ? `<span class="muted"> · ${esc(x.b.needed_by)}</span>` : ''}</span><span class="sub">${esc(x.why)}</span></div>`).join('') || '<p class="muted">Everything marked is placed.</p>'}</section>
     <div class="pair"><section class="sec" aria-label="Known payments"><div class="h2line"><h2>Known payments</h2><button type="button" class="linkbtn" data-mact="payadd">+ Add a payment</button></div>
-      ${moneyUi.payAdding ? `<form id="payForm" class="form"><label>What<input name="name" required autocomplete="off"></label><div class="two"><label>Amount<input name="amount" inputmode="decimal" required autocomplete="off"></label><label>Date<input type="date" name="date" required value="${todayIso()}"></label></div>
+      ${moneyUi.payAdding ? `<form id="payForm" class="form"><label>What<input name="name" required autocomplete="off"></label><div class="two"><label>Amount<input name="amount" inputmode="decimal" required autocomplete="off"></label><label>Date${dateField('date', todayIso(), { required: true })}</label></div>
         <label class="check"><input type="checkbox" name="savings"> From savings</label><label class="check"><input type="checkbox" name="star"> ★ Put on calendar</label><div class="actions"><button class="btn">Save</button><button type="button" class="btn ghost" data-mact="paycancel">Cancel</button></div></form>` : ''}
       ${pays.filter(p => !p.date || p.date >= addDays(t, -14)).map(p => `<div class="row"><span class="cdate">${p.date ? esc(fmt(p.date, { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</span><span class="grow">${p.starred ? '★ ' : ''}${esc(p.name)}${p.from_savings ? '<span class="muted"> · from savings</span>' : ''}</span><span class="price">${esc(money$(p.amount))}</span><button type="button" class="linkbtn" data-mact="paydel" data-row="${p.row_id}" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('') || '<p class="muted">None.</p>'}</section>
     <section class="sec" aria-label="Plan settings"><h2>Plan settings</h2><form id="planSet" class="form">
@@ -146,13 +153,14 @@ views.money = {
     const tab = (k, label) => `<button type="button" role="tab" class="seg${moneyUi.tab === k ? ' on' : ''}" aria-selected="${moneyUi.tab === k}" data-mtab="${k}">${label}</button>`;
     let body;
     if (moneyUi.tab === 'plan') body = planHtml();
+    else if (moneyUi.tab === 'staples') body = staplesHtml(all);
     else {
       const hits = q ? all.filter(b => [b.item, b.note, b.project, b.room, b.category].some(s => String(s || '').toLowerCase().includes(q))) : [];
       body = `<div class="jot"><input id="mq" placeholder="Search the buy list" aria-label="Search the buy list" value="${esc(moneyUi.q)}" autocomplete="off"></div>
         ${moneyUi.adding ? `<section class="sec" aria-label="New buy"><h2>New buy</h2>${buyFormHtml({}, 'buyAdd')}</section>` : ''}
         ${q ? `<section class="sec" aria-label="Found"><div class="h2line"><h2>Found</h2><span class="sub">${hits.length}</span></div>${hits.map(buyRow).join('') || '<p class="muted">Nothing matches.</p>'}</section>` : moneyUi.cat ? catHtml(all, moneyUi.cat) : catCards(all)}`;
     }
-    main.innerHTML = `<header class="head"><h1>Money</h1><div class="hgroup"><div role="tablist" aria-label="View" class="segs">${tab('items', 'Items')}${tab('plan', 'Plan')}</div><button type="button" class="btn" data-mact="add">+ New buy</button></div></header>${body}`;
+    main.innerHTML = `<header class="head"><h1>Money</h1><div class="hgroup"><div role="tablist" aria-label="View" class="segs">${tab('items', 'Items')}${tab('plan', 'Plan')}${tab('staples', 'Staples')}</div><button type="button" class="btn" data-mact="add">+ New buy</button></div></header>${body}`;
   }
 };
 
@@ -181,6 +189,8 @@ document.addEventListener('click', async e => {
       await hub.patch('buys', b, { plan_it: on, stage }); draw();
     }
     else if (act === 'bought' && b) { await hub.patch('buys', b, { stage: 'Bought', bought_on: todayIso(), paid: priceOf(b), plan_it: false }); draw(); toast('Bought: ' + b.item); }
+    else if (act === 'staple' && b) { await hub.patch('buys', b, { staple: !b.staple }); draw(); toast(b.staple ? 'Not a staple: ' + b.item : 'In Staples: ' + b.item); }
+    else if (act === 'again' && b) { await hub.patch('buys', b, { stage: b.rrp != null ? 'Researched' : 'Idea', paid: null, plan_it: false }); draw(); toast('Back on the buy list: ' + b.item); }
     else if (act === 'unbuy' && b) { await hub.patch('buys', b, { stage: b.rrp != null ? 'Researched' : 'Idea', bought_on: null, paid: null }); draw(); }
     else if (act === 'payadd') { moneyUi.payAdding = !moneyUi.payAdding; draw(); }
     else if (act === 'paycancel') { moneyUi.payAdding = false; draw(); }

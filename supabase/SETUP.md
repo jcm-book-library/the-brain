@@ -196,3 +196,12 @@ Safe to run again. What it adds (every table keeps RLS on with the "own rows" po
 - `fitness_history`: daily steps, km, active minutes and pages from before the Log. Read-only in the app; where the Log has a day, the Log wins.
 
 Family & Friends needs no new columns: its rhythm is `people.see_every_days` (7 weekly, 90 a few times a year, 0 ad hoc).
+
+## Life Hub, Staples (Supabase, 1 minute)
+
+Adds one column so Money can keep staples apart. (File 08 was the one-off data import, sent separately.)
+
+1. Supabase: **SQL Editor**, then **+ New query**.
+2. Open [`09-life-hub-staples.sql`](09-life-hub-staples.sql) on GitHub, click **Copy raw file**, paste it into the editor and click **Run**. The result shows one row: `staple | boolean | NO`.
+
+Safe to run again. It adds `buys.staple` (true or false, default false); RLS and the "own rows" policy on `buys` are unchanged. Until it is run, Keep as staple says which file to run.

@@ -3,7 +3,7 @@
    and Year (a spiral: this year inside, next year outside). The Add panel sits on the right and also edits an item. */
 'use strict';
 
-const calUi = { view: 'weeks', ws: null, open: null, editing: null, addDate: null, panel: false };
+const calUi = { view: 'weeks', ws: null, open: null, editing: null, addDate: null, panel: false, day: null };
 const KC = { Event: ['#16213a', '#ffffff', '#16213a'], Away: ['#e4deff', '#3d2f7a', '#8b78d6'], Birthday: ['#fbd6e5', '#7a1f48', '#d9679b'], Pay: ['#f9dca4', '#6b4300', '#d99a2b'],
   Holiday: ['#cce3fd', '#173f73', '#5b8fe0'], Sport: ['#eeedf3', '#4c566b', '#a3a9b8'], 'Catch-up': ['#bfeee5', '#14524a', '#3aa597'], Routine: ['transparent', '#4c566b', '#c3cad8'],
   Other: ['#e9ecf3', '#2c3447', '#8d96a8'] };
@@ -28,6 +28,15 @@ function dayItems(d) {
   return out;
 }
 
+/* The chosen day in full, under its week: every item (tap to edit) and Add on this day. */
+function dayPanelHtml(d) {
+  const items = dayItems(d);
+  return `<div class="dayp" aria-label="What's on ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><div class="h2line"><h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</h2>
+    <span class="acts"><button type="button" class="btn" data-addon="${d}">Add on this day</button><button type="button" class="linkbtn" data-calday="${d}">Close</button></span></div>
+    ${items.map(x => { const inner = `<i style="background:${kc(x.kind)[2]}"></i><span class="grow">${esc(x.label)}</span>${tagHtml(x.kind)}`;
+      return x.row ? `<button type="button" class="row as-btn${x.done ? ' done' : ''}" data-calitem="${x.row}">${inner}</button>` : `<div class="row">${inner}</div>`; }).join('') || '<p class="muted">Nothing on.</p>'}</div>`;
+}
+
 function weeksHtml(t) {
   const ws = calUi.ws || mondayOf(t), open = calUi.open == null ? Math.max(0, Math.floor(dayDiff(ws, t) / 7)) : calUi.open, weeks = [];
   for (let w = 0; w < 4; w++) {
@@ -37,12 +46,13 @@ function weeksHtml(t) {
       const d = addDays(a, i), items = dayItems(d), dow = fromIso(d).getDay();
       n += items.filter(x => x.kind !== 'Routine').length;
       const bg = items.some(x => x.kind === 'Holiday') ? '#e4ecfb' : dow === 0 || dow === 6 ? '#f1eefa' : '#f5f7fb';
-      days.push(`<div class="cell${d === t ? ' now' : ''}" style="background:${bg}"><button type="button" class="dnum" data-addon="${d}" aria-label="Add on ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}">${Number(d.slice(8))}${d.slice(8) === '01' || (w === 0 && i === 0) ? `<small> ${MON[Number(d.slice(5, 7)) - 1]}</small>` : ''}<span class="dow"> ${esc(fmt(d, { weekday: 'short' }))}</span></button>
+      days.push(`<div class="cell${d === t ? ' now' : ''}${d === calUi.day ? ' sel' : ''}" style="background:${bg}" data-calday="${d}"><button type="button" class="dnum" data-addon="${d}" aria-label="Add on ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}">${Number(d.slice(8))}${d.slice(8) === '01' || (w === 0 && i === 0) ? `<small> ${MON[Number(d.slice(5, 7)) - 1]}</small>` : ''}<span class="dow"> ${esc(fmt(d, { weekday: 'short' }))}</span></button>
         ${isOpen ? items.map(x => { const c = kc(x.kind); return x.row ? `<button type="button" class="pill${x.kind === 'Routine' ? ' rtn' : ''}${x.done ? ' done' : ''}" data-calitem="${x.row}" style="background:${c[0]};color:${c[1]}">${esc(x.label)}</button>` : `<span class="pill" style="background:${c[0]};color:${c[1]}">${esc(x.label)}</span>`; }).join('')
-        : `<span class="dots">${items.filter(x => x.kind !== 'Routine').map(x => `<i style="background:${kc(x.kind)[2]}"></i>`).join('')}</span>`}</div>`);
+        : `<button type="button" class="dots" data-calday="${d}" aria-expanded="${d === calUi.day}" aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}: show what's on">${items.filter(x => x.kind !== 'Routine').map(x => `<i style="background:${kc(x.kind)[2]}"></i>`).join('')}</button>`}</div>`);
     }
     const name = a.slice(5, 7) === b.slice(5, 7) ? Number(a.slice(8)) + '–' + dm(b) : dm(a) + '–' + dm(b);
-    weeks.push(`<div class="wk${isOpen ? ' open' : ''}"><button type="button" class="wname" data-calopen="${w}" aria-expanded="${isOpen}"><b>${name}</b><span>${n} thing${n === 1 ? '' : 's'}</span></button>${days.join('')}</div>`);
+    const dp = calUi.day && calUi.day >= a && calUi.day <= b ? dayPanelHtml(calUi.day) : '';
+    weeks.push(`<div class="wk${isOpen ? ' open' : ''}"><button type="button" class="wname" data-calopen="${w}" aria-expanded="${isOpen}"><b>${name}</b><span>${n} thing${n === 1 ? '' : 's'}</span></button>${days.join('')}${dp}</div>`);
   }
   return `<div class="wkhead"><span></span>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<span${i > 4 ? ' class="we"' : ''}>${d}</span>`).join('')}</div>${weeks.join('')}
     <div class="wknav"><button type="button" class="btn ghost" data-calmove="-28">‹ Earlier</button><button type="button" class="btn ghost" data-calmove="28">Later ›</button></div>`;
@@ -129,13 +139,14 @@ views.calendar = {
 const calRedraw = () => { if (route() === 'calendar') draw(); };
 document.addEventListener('click', async e => {
   if (route() !== 'calendar') return;
-  const el = e.target.closest('[data-calview],[data-calmove],[data-calopen],[data-calitem],[data-caldel],[data-calweek],[data-addon],[data-calpanel],[data-act="evCancel"]'); if (!el) return;
+  const el = e.target.closest('[data-calview],[data-calmove],[data-calopen],[data-calitem],[data-caldel],[data-calweek],[data-addon],[data-calpanel],[data-calday],[data-act="evCancel"]'); if (!el) return;
   const d = el.dataset;
   try {
     if (d.calview) { calUi.view = d.calview; calRedraw(); }
-    else if (d.calmove != null) { const n = Number(d.calmove); calUi.ws = n ? addDays(calUi.ws || mondayOf(todayIso()), n) : null; calUi.open = n ? 0 : null; calRedraw(); }
+    else if (d.calmove != null) { const n = Number(d.calmove); calUi.ws = n ? addDays(calUi.ws || mondayOf(todayIso()), n) : null; calUi.open = n ? 0 : null; calUi.day = null; calRedraw(); }
+    else if (d.calday) { calUi.day = calUi.day === d.calday ? null : d.calday; calRedraw(); }
     else if (d.calopen) { calUi.open = Number(d.calopen); calRedraw(); }
-    else if (d.calweek) { calUi.view = 'weeks'; calUi.ws = mondayOf(d.calweek); calUi.open = 0; calRedraw(); }
+    else if (d.calweek) { calUi.view = 'weeks'; calUi.ws = mondayOf(d.calweek); calUi.open = 0; calUi.day = null; calRedraw(); }
     else if (d.addon) { calUi.editing = null; calUi.addDate = d.addon; calUi.panel = true; calRedraw(); const f = $('calAdd'); if (f) f.elements.title.focus(); }
     else if (d.calitem) { calUi.editing = Number(d.calitem); calUi.panel = true; calRedraw(); }
     else if (el.hasAttribute('data-calpanel')) { calUi.panel = !calUi.panel; calUi.editing = null; calRedraw(); }
