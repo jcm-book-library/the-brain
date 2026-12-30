@@ -29,6 +29,42 @@ function normTime(s) {
   if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0;
   return h < 24 && mi < 60 ? `${pad(h)}:${pad(mi)}` : s;
 }
+/* ---------- dates are typed and shown DD/MM/YYYY; the browser's own date field follows the browser's language, so it only
+   supplies the pop-up calendar. dateField() keeps the ISO value in a hidden input under the field's name. ---------- */
+const auDate = s => /^\d{4}-\d{2}-\d{2}/.test(s || '') ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '';
+function parseAu(s) {
+  s = String(s || '').trim(); if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})\s*[/.\- ]\s*(\d{1,2})(?:\s*[/.\- ]\s*(\d{4}|\d{2}))?$/); if (!m) return null;
+  const d = Number(m[1]), mo = Number(m[2]); let y = m[3] ? Number(m[3]) : new Date().getFullYear(); if (y < 100) y += 2000;
+  const dt = new Date(y, mo - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? iso(dt) : null;
+}
+const CAL_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+function dateField(name, value, o = {}) {
+  const v = /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : '';
+  return `<span class="datef"><input name="${name}_au" value="${auDate(v)}" placeholder="DD/MM/YYYY" inputmode="numeric" autocomplete="off" data-dateau="${name}"${o.required ? ' required' : ''}${o.aria ? ` aria-label="${esc(o.aria)}"` : ''}>`
+    + `<button type="button" class="datebtn" data-datepick="${name}" aria-label="Pick a date">${CAL_ICON}</button>`
+    + `<input type="date" class="datepick" tabindex="-1" aria-hidden="true" value="${v}"><input type="hidden" name="${name}" value="${v}"></span>`;
+}
+function setDateField(wrap, isoVal, from) {
+  const txt = wrap.querySelector('[data-dateau]'), pick = wrap.querySelector('.datepick'), hid = wrap.querySelector('input[type=hidden]');
+  if (from !== 'text') txt.value = auDate(isoVal);
+  pick.value = isoVal || ''; hid.value = isoVal || '';
+  hid.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('input', e => {
+  const t = e.target, wrap = t.closest && t.closest('.datef'); if (!wrap) return;
+  if (t.matches('[data-dateau]')) { const v = parseAu(t.value); t.setCustomValidity(v === null ? 'Type the date as DD/MM/YYYY' : ''); setDateField(wrap, v || '', 'text'); }
+  else if (t.classList.contains('datepick')) { wrap.querySelector('[data-dateau]').setCustomValidity(''); setDateField(wrap, t.value, 'pick'); }
+});
+document.addEventListener('change', e => { const t = e.target; if (t.classList && t.classList.contains('datepick')) { t.closest('.datef').querySelector('[data-dateau]').setCustomValidity(''); setDateField(t.closest('.datef'), t.value, 'pick'); } });
+document.addEventListener('focusout', e => { const t = e.target; if (t.matches && t.matches('[data-dateau]')) { const v = parseAu(t.value); if (v) t.value = auDate(v); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-datepick]'); if (!b) return;
+  const p = b.parentNode.querySelector('.datepick');
+  try { p.showPicker(); } catch (x) { p.focus(); p.click(); }
+});
 function showTime(t) {
   const m = /^(\d{2}):(\d{2})$/.exec(t || ''); if (!m) return t || '';
   const h = Number(m[1]), ap = h < 12 ? 'am' : 'pm', h12 = h % 12 || 12;
@@ -227,7 +263,8 @@ function toast(msg, bad) {
 }
 function fail(e) {
   if (e && e.code === 'signin') return;
-  console.warn(e); toast('Couldn\'t save: ' + ((e && e.message) || e), true);
+  console.warn(e); const m = String((e && e.message) || e);
+  toast(/staple/i.test(m) && /column/i.test(m) ? 'Staples need one more Supabase step: run supabase/09-life-hub-staples.sql in the SQL Editor, then try again.' : 'Couldn\'t save: ' + m, true);
   if (hub.rows && Object.values(hub.rows).some(v => v === null)) draw();
 }
 function navCounts() {

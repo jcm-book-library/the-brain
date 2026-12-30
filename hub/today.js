@@ -75,21 +75,29 @@ function clashes(a, b, skipRow) {
   return out;
 }
 const clashText = (a, b, skip) => { const c = clashes(a, b, skip); return 'On ' + (b && b > a ? 'those dates' : 'that day') + ': ' + (c.length ? c.slice(0, 4).join(', ') + (c.length > 4 ? ' and ' + (c.length - 4) + ' more' : '') : 'nothing else on'); };
+/* Everything already on the chosen day (or each day of a range, up to two weeks), as a readable list beside the form. */
+function clashHtml(a, b, skip) {
+  if (!a || typeof dayItems !== 'function') return esc(clashText(a, b, skip));
+  const end = b && b > a ? (dayDiff(a, b) > 13 ? addDays(a, 13) : b) : a, multi = end > a, rows = [];
+  for (let d = a; d <= end; d = addDays(d, 1)) dayItems(d).filter(x => !x.row || x.row !== skip).forEach(x => rows.push({ d, ...x }));
+  const shown = rows.slice(0, 12);
+  return `<div class="onhead">On ${multi ? 'those dates' : 'that day'}</div>${shown.length ? `<ul class="onlist">${shown.map(x => `<li${x.done ? ' class="done"' : ''}><i style="background:${kc(x.kind)[2]}"></i>${multi ? `<span class="ond">${esc(fmt(x.d, { weekday: 'short', day: 'numeric' }))}</span>` : ''}<span>${esc(x.label)}</span></li>`).join('')}</ul>${rows.length > 12 ? `<div class="sub">and ${rows.length - 12} more</div>` : ''}` : '<div class="sub">Nothing else on</div>'}`;
+}
 
 /* ---------- the event form (Calendar, phone quick-add and Notes → Calendar) ---------- */
 function eventFormHtml(p = {}, id = 'evForm') {
   const kind = p.row_id ? kindOf(p) : (p._kind || 'Other'), ids = peopleIds(p);
   return `<form id="${id}" class="form" data-form="event"${p.row_id ? ` data-row="${p.row_id}"` : ''}>
     <label>What<input name="title" required value="${esc(p.title || '')}" autocomplete="off"></label>
-    <div class="two"><label>From<input type="date" name="date" required value="${esc(p.date || todayIso())}"></label>
-    <label>To (optional)<input type="date" name="end" value="${esc(p.end_date || '')}"></label></div>
+    <div class="two"><label>From${dateField('date', p.date || todayIso(), { required: true })}</label>
+    <label>To (optional)${dateField('end', p.end_date || '')}</label></div>
     <div class="two"><label>Time (optional)<input name="time" value="${esc(showTime(p.time) || '')}" autocomplete="off"></label>
     <label>Kind<select name="kind">${KINDS.map(k => `<option${k === kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
     <div class="ppl"><span class="sub">People</span><span class="pchips">${ids.map(i => `<button type="button" class="chip on" data-unperson="${esc(i)}" aria-label="Remove ${esc(personName(i) || i)}">${esc(personName(i) || i)} ×</button>`).join('')}</span>
       <input name="who" list="peopleList" placeholder="Add a person" aria-label="Add a person" autocomplete="off"><input type="hidden" name="people" value="${esc(ids.join(';'))}"></div>
     <datalist id="peopleList">${(hub.rows.people || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
     <label>Notes<input name="notes" value="${esc(p.notes || '')}" autocomplete="off"></label>
-    <div class="sub clash" data-clash>${esc(clashText(p.date || todayIso(), p.end_date, p.row_id))}</div>
+    <div class="clash" data-clash aria-live="polite">${clashHtml(p.date || todayIso(), p.end_date, p.row_id)}</div>
     <div class="actions"><button class="btn">Save</button>${p._cancel ? '<button type="button" class="btn ghost" data-act="evCancel">Cancel</button>' : ''}</div>
   </form>`;
 }
@@ -107,7 +115,7 @@ function addPerson(f) {
 }
 document.addEventListener('change', e => { const f = e.target.closest('form[data-form="event"]'); if (f && e.target.name === 'who') addPerson(f); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.name === 'who' && e.target.closest('form[data-form="event"]')) { e.preventDefault(); addPerson(e.target.form); } });
-document.addEventListener('input', e => { const f = e.target.closest('form[data-form="event"]'); if (f && (e.target.name === 'date' || e.target.name === 'end')) f.querySelector('[data-clash]').textContent = clashText(f.elements.date.value, f.elements.end.value, Number(f.dataset.row) || null); });
+document.addEventListener('input', e => { const f = e.target.closest('form[data-form="event"]'); if (f && (e.target.name === 'date' || e.target.name === 'end')) f.querySelector('[data-clash]').innerHTML = clashHtml(f.elements.date.value, f.elements.end.value, Number(f.dataset.row) || null); });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-unperson]'); if (!b) return;
   const f = b.closest('form'); f.elements.people.value = f.elements.people.value.split(';').filter(x => x && x !== b.dataset.unperson).join(';'); b.remove();
@@ -162,8 +170,8 @@ views.today = {
   draw(main) {
     const t = todayIso();
     const today = planOn(t).map(p => `<div class="row${p.done ? ' done' : ''}"><input type="checkbox" data-done="${p.row_id}" aria-label="Done: ${esc(p.title)}"${p.done ? ' checked' : ''}>
-      <span class="when">${esc(isMulti(p) ? 'All day' : showTime(p.time) || 'Any time')}</span><span class="grow">${hasStar(p.type) ? '★ ' : ''}${esc(p.title)}${peopleNames(p) ? ' · ' + esc(peopleNames(p)) : ''}${p.notes ? `<span class="muted"> · ${esc(p.notes)}</span>` : ''}</span>${tagHtml(tagOf(p))}</div>`)
-      .concat(extrasOn(t).map(x => `<div class="row"><span class="tickgap"></span><span class="when">All day</span><span class="grow">${esc(x.label)}</span>${tagHtml(x.tag)}</div>`));
+      <span class="when">${esc(isMulti(p) ? 'All day' : showTime(p.time) || 'Any time')}</span><span class="grow">${hasStar(p.type) ? '★ ' : ''}${esc(p.title)}${peopleNames(p) ? ' · ' + esc(peopleNames(p)) : ''}${p.notes ? `<span class="muted"> · ${esc(p.notes)}</span>` : ''}</span>${tagHtml(tagOf(p))}${!p.done && !isMulti(p) ? `<button type="button" class="linkbtn push" data-push="${p.row_id}" aria-label="Move ${esc(p.title)} to tomorrow"><span class="pl">Tomorrow </span>→</button>` : '<span class="pushgap"></span>'}</div>`)
+      .concat(extrasOn(t).map(x => `<div class="row"><span class="tickgap"></span><span class="when">All day</span><span class="grow">${esc(x.label)}</span>${tagHtml(x.tag)}<span class="pushgap"></span></div>`));
     const six = [1, 2, 3, 4, 5, 6].map(i => { const d = addDays(t, i), items = planOn(d).map(p => (hasStar(p.type) ? '★ ' : '') + p.title + (p.time && !isMulti(p) ? ', ' + showTime(p.time) : '')).concat(extrasOn(d).map(x => x.label));
       return `<div class="day${[0, 6].includes(fromIso(d).getDay()) ? ' wkend' : ''}"><div class="dname">${esc(fmt(d, { weekday: 'short', day: 'numeric' }))}</div>${items.map(x => `<div class="ditem">${esc(x)}</div>`).join('')}</div>`; });
     const end = addDays(t, 120), seen = new Set(), up = [];
@@ -207,6 +215,23 @@ document.addEventListener('click', async e => {
   if (mood) { mood.closest('form').querySelectorAll('.mood').forEach(b => b.setAttribute('aria-pressed', String(b === mood && b.getAttribute('aria-pressed') !== 'true'))); mood.closest('form').classList.add('editing'); return; }
   const tile = e.target.closest('[data-mode]');
   if (tile) { add.mode = tile.dataset.mode; draw(); return; }
+  const push = e.target.closest('[data-push]');
+  if (push) {
+    const p = (hub.rows.plan || []).find(x => String(x.row_id) === push.dataset.push); if (!p) return;
+    push.disabled = true;
+    try {
+      const to = addDays(p.date, 1); await hub.patch('plan', p, { date: to });
+      // A ★ made from Money keeps its buy or payment in step with the calendar item.
+      const kind = plainType(p.type);
+      if (kind === 'Buy' || kind === 'Payment') {
+        const t = kind === 'Buy' ? 'buys' : 'payments'; await hub.need([t]);
+        const r = (hub.rows[t] || []).find(x => x.plan_id === p.id); if (r) await hub.patch(t, r, kind === 'Buy' ? { star_date: to } : { date: to });
+      }
+      drawNav(); draw(); toast('Moved to tomorrow: ' + p.title);
+    }
+    catch (x) { push.disabled = false; fail(x); }
+    return;
+  }
   const tick = e.target.closest('[data-done]');
   if (tick) {
     const p = (hub.rows.plan || []).find(x => String(x.row_id) === tick.dataset.done); if (!p) return;

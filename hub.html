@@ -47,6 +47,7 @@ h1 { margin: 0; font-size: 32px; font-weight: 700; }
 .row input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--blue); flex: none; }
 .row.done .grow { color: var(--ink3); text-decoration: line-through; }
 .tickgap { width: 20px; flex: none; }
+.push { flex: none; width: 104px; text-align: right; white-space: nowrap; } .pushgap { width: 104px; flex: none; }
 .when { width: 92px; flex: none; font-size: 14px; color: var(--ink2); }
 .cdate { width: 120px; flex: none; font-size: 14px; font-weight: 600; }
 .away { width: 84px; flex: none; text-align: right; font-size: 14px; color: var(--ink2); }
@@ -77,6 +78,11 @@ h1 { margin: 0; font-size: 32px; font-weight: 700; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
 .form label.check input { width: 20px; height: 20px; accent-color: var(--blue); margin: 0; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.datef { position: relative; display: flex; min-width: 0; }
+.form .datef input[data-dateau], .datef input[data-dateau] { padding-right: 40px; font-size: 16px; padding-top: 9px; padding-bottom: 9px; padding-left: 10px; border: 1px solid var(--field); border-radius: 8px; width: 100%; min-width: 0; background: #fff; color: var(--ink); }
+.datebtn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--ink2); cursor: pointer; padding: 8px; display: flex; }
+.form .datef .datepick, .datef .datepick { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.line .datef { flex: 1; }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .actions { display: flex; gap: 10px; }
 .moods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -111,7 +117,15 @@ body[data-view=calendar] main { max-width: 1480px; }
 .calpanel h2 { margin-bottom: 2px; }
 .ppl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .ppl .sub { width: 100%; } .pchips { display: contents; }
 .ppl input[name=who] { flex: 1 1 140px; }
-.clash { background: #f5f7fb; border-radius: 9px; padding: 9px 10px; font-size: 13px; }
+.clash { background: #f5f7fb; border-radius: 9px; padding: 10px 12px; font-size: 15px; }
+.onhead { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); margin-bottom: 6px; }
+.onlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.onlist li { display: flex; gap: 8px; align-items: baseline; line-height: 1.35; } .onlist li.done span { text-decoration: line-through; color: var(--ink3); }
+.onlist i { width: 9px; height: 9px; border-radius: 5px; flex: none; transform: translateY(-1px); } .ond { width: 52px; flex: none; color: var(--ink2); font-size: 13px; }
+.cell[data-calday] { cursor: pointer; } .cell.sel { box-shadow: inset 0 0 0 2px var(--navy); } .cell.now.sel { box-shadow: inset 0 0 0 2px var(--blue), 0 0 0 2px var(--navy); }
+.dayp { grid-column: 2 / -1; border-top: 2px solid var(--navy); background: #fff; padding: 8px 0 4px; }
+.dayp .h2line { align-items: center; gap: 10px; } .dayp h2 { margin: 0; font-size: 18px; letter-spacing: 0; text-transform: none; color: var(--ink); } .dayp .acts { display: flex; gap: 6px; align-items: center; }
+.dayp .row i { width: 10px; height: 10px; border-radius: 5px; flex: none; }
 .wkhead, .wk { display: grid; grid-template-columns: 92px repeat(7, minmax(0, 1fr)); gap: 5px; }
 .wkhead { font-size: 13px; color: var(--ink2); padding: 0 0 4px; } .wkhead .we { color: #4a3a86; font-weight: 600; }
 .wk { border-top: 1px solid var(--hair); padding: 8px 0; }
@@ -124,7 +138,7 @@ body[data-view=calendar] main { max-width: 1480px; }
 .dnum small { font-weight: 400; color: var(--ink2); font-size: 11px; } .dow { display: none; font-weight: 400; color: var(--ink2); }
 .pill { font-size: 11px; line-height: 1.3; padding: 3px 5px; border-radius: 5px; border: 0; text-align: left; overflow-wrap: anywhere; }
 button.pill { cursor: pointer; } .pill.rtn { padding: 1px 5px; } .pill.done { text-decoration: line-through; opacity: .7; }
-.dots { display: flex; gap: 3px; flex-wrap: wrap; } .dots i { width: 9px; height: 9px; border-radius: 5px; display: block; }
+.dots { display: flex; gap: 3px; flex-wrap: wrap; align-content: flex-start; flex: 1; border: 0; background: none; padding: 0; margin: 0; min-height: 18px; cursor: pointer; } .dots i { width: 9px; height: 9px; border-radius: 5px; display: block; }
 .wknav { display: flex; justify-content: space-between; padding-top: 6px; }
 .months { border-top: 1px solid var(--hair); padding-top: 16px; overflow: hidden; }
 .mhead, .lane { display: flex; } .lname { width: 96px; flex: none; font-size: 13px; font-weight: 600; padding-top: 14px; } .mhead .lname { padding: 0; }
@@ -153,6 +167,7 @@ button.pill { cursor: pointer; } .pill.rtn { padding: 1px 5px; } .pill.done { te
   .wk.open .cell { min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
   .wk.open .dnum { width: 100%; } .wk.open .dow { display: inline; }
   .wk.open .pill { font-size: 13px; }
+  .dayp { grid-column: 1 / -1; } .dayp .h2line { flex-wrap: wrap; }
   .cell { padding: 5px; } .dots i { width: 7px; height: 7px; }
   .lname { width: 64px; font-size: 12px; } .mbands { left: 64px; }
   .mlab { font-size: 10px; }
@@ -231,6 +246,8 @@ body[data-view=add] main { max-width: 520px; margin: 0 auto; }
   .pair, .kept { grid-template-columns: minmax(0, 1fr); }
   .when { width: 70px; } .cdate { width: 84px; } .away { width: 70px; }
   .row .muted { display: none; }
+  .push, .pushgap { width: 28px; } .push { font-size: 18px; padding: 6px 0; text-align: center; } .push .pl { display: none; }
+  section[aria-label="Today"] .row { gap: 10px; }
   .phead { margin: -20px -16px 0; }
 }
 </style>

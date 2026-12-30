@@ -132,7 +132,7 @@ function actsHtml() {
     <section class="sec" aria-label="Walking routes"><div class="h2line"><h2>Walking routes</h2><button type="button" class="linkbtn" data-fact="routeadd">+ Add a route</button></div>
       ${fitUi.routeAdding ? routeForm({}) : ''}${routes || '<p class="muted">No routes yet.</p>'}</section></div>
     <div class="pair"><section class="sec" aria-label="Other activities"><div class="h2line"><h2>Other activities</h2><button type="button" class="linkbtn" data-fact="actadd">+ Log an activity</button></div>
-      ${fitUi.actAdding ? `<form id="actForm" class="form"><div class="two"><label>Activity<input name="activity" required list="actList" autocomplete="off"></label><label>Date<input type="date" name="date" required value="${t}"></label></div>
+      ${fitUi.actAdding ? `<form id="actForm" class="form"><div class="two"><label>Activity<input name="activity" required list="actList" autocomplete="off"></label><label>Date${dateField('date', t, { required: true })}</label></div>
         <datalist id="actList">${Object.keys(groups).sort().map(a => `<option value="${esc(a)}">`).join('')}</datalist>
         <div class="two"><label>Minutes (optional)<input name="minutes" inputmode="numeric" autocomplete="off"></label><label>Note (optional)<input name="note" autocomplete="off"></label></div>
         <div class="actions"><button class="btn">Save</button><button type="button" class="btn ghost" data-fact="actcancel">Cancel</button></div></form>` : ''}
