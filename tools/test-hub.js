@@ -11,7 +11,8 @@ const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 // The page clock is pinned to a quiet mid-week day so week, holiday and payday checks never depend on when the tests run.
 const today = new Date(2026, 9, 14, 10, 0, 0), T = iso(today), NOW = today.getTime();
 const add = n => { const d = new Date(today); d.setDate(d.getDate() + n); return iso(d); };
-const au = s => s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4); // how the Hub shows and takes dates
+const au = s => s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4); // typed day first
+const shown = s => Number(s.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(s.slice(5, 7)) - 1] + ' ' + s.slice(0, 4); // how a date field shows it
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jwt = (email = 'me@example.com') => 'x.' + b64u({ email, sub: 'u1' }) + '.y';
 const GOOD = jwt(), FRESH = jwt() + 'f';
@@ -132,6 +133,8 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     check('sign-in: Today shown', (await page.locator('main h1').innerText()).length > 5);
   } });
 
+  { const h = fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8'), v = [...h.matchAll(/src="hub\/\w+\.js\?v=([^"]+)"/g)].map(m => m[1]);
+    check('hub.html: every section script carries the same ?v= so browsers fetch new code', v.length === 7 && v.every(x => x === v[0]), v); }
   await scenario(b, 'old session moved', { init: { 'brain-sb-session': { at: GOOD, rt: 'rtOld', exp: NOW + 3600e3, email: 'me@example.com' } }, run: async (page) => {
     await ready(page);
     const st = await page.evaluate(() => [localStorage.getItem('brain-sb-session'), JSON.parse(localStorage.getItem('jcm-sb-session') || 'null')]);
@@ -142,7 +145,7 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.waitForSelector('section[aria-label="Today"] .row');
     const todayTxt = await page.locator('section[aria-label="Today"]').innerText();
     check('today: today\'s plan items listed (with people)', todayTxt.includes('Dinner with Jo · Jo'), todayTxt);
-    check('today: today\'s plan items listed', todayTxt.includes('Morning walk') && todayTxt.includes('Office') && todayTxt.includes('7am'), todayTxt);
+    check('today: today\'s plan items listed', todayTxt.includes('Morning walk') && todayTxt.includes('Office') && todayTxt.includes('07:00 (7am)'), todayTxt);
     check('today: done item shows ticked', await page.locator('section[aria-label="Today"] .row.done').count() === 1);
     const six = await page.locator('section[aria-label="Next 6 days"] .day').allInnerTexts();
     check('next 6 days: six columns, dentist and birthday placed', six.length === 6 && six[1].includes('Dentist') && six[2].includes('Sam birthday'), six);
@@ -244,7 +247,10 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.waitForSelector('.wk.open');
     check('weeks: four weeks, the one with today open', await page.locator('.wk').count() === 4 && await page.locator('.wk.open .cell.now').count() === 1);
     const open = await page.locator('.wk.open').innerText();
-    check('weeks: open week shows items, birthday and routines', open.includes('Morning walk') && open.includes('Dentist, 3pm') && open.includes('Sam turns'), open);
+    check('times: 24-hour with the 12-hour in brackets; typing either is read', await page.evaluate(() => [showTime('19:15'), showTime('07:00'), showTime('00:30'), showTime('12:00'), normTime('7:15pm'), normTime('19:15 (7:15pm)'), normTime('7.30am')].join('|')) === '19:15 (7:15pm)|07:00 (7am)|00:30 (12:30am)|12:00 (12pm)|19:15|19:15|07:30');
+    check('day items: time first and in time order, whatever the category', await page.evaluate(() => { hub.rows.plan.push({ row_id: 9001, id: 'z1', date: '2027-01-02', time: '23:30', title: 'BHA v MUN', category: 'Sport', type: '' }, { row_id: 9002, id: 'z2', date: '2027-01-02', time: '19:15', title: 'BBL', category: 'Other', type: '' }, { row_id: 9003, id: 'z3', date: '2027-01-02', time: '', title: 'Tub', category: 'Home', type: '' });
+      const l = dayItems('2027-01-02').filter(x => x.row > 9000).map(x => x.label); hub.rows.plan = hub.rows.plan.filter(p => p.row_id < 9000); return l.join('|'); }) === '19:15 (7:15pm) BBL|23:30 (11:30pm) BHA v MUN|Tub');
+    check('weeks: open week shows items, birthday and routines', open.includes('Morning walk') && open.includes('15:00 (3pm) Dentist') && open.includes('Sam turns'), open);
     check('weeks: closed weeks show dots', await page.locator('.wk:not(.open) .dots i').count() > 0);
     check('add panel beside the weeks at desktop width', await page.evaluate(() => { const a = document.querySelector('.calmain').getBoundingClientRect(), p = document.querySelector('.calpanel').getBoundingClientRect(); return p.left >= a.right && Math.abs(p.top - a.top) < 4; }));
     await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-weeks.png'), fullPage: true });
@@ -253,21 +259,21 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     await page.locator(`[data-addon="${add(2)}"]`).click();
     check('tap a day: the panel takes that date', await page.inputValue('#calAdd [name=date]') === add(2));
     const onDay = () => page.locator('#calAdd [data-clash]').innerText();
-    check('on that day: a list naming what else is on', /On that day[\s\S]*Dentist, 3pm/i.test(await onDay()) && await page.locator('#calAdd .onlist li').count() >= 1, await onDay());
-    check('dates: the field shows DD/MM/YYYY, never the browser\'s own order', await page.inputValue('#calAdd [name=date_au]') === au(add(2)) && await page.locator('#calAdd input[type=date]').count() === 2 && await page.evaluate(() => [...document.querySelectorAll('#calAdd input[type=date]')].every(i => i.getAttribute('aria-hidden') === 'true')));
+    check('on that day: a list naming what else is on', /On that day[\s\S]*15:00 \(3pm\) Dentist/i.test(await onDay()) && await page.locator('#calAdd .onlist li').count() >= 1, await onDay());
+    check('dates: the field shows 16 Oct 2026, never the browser\'s own order', await page.inputValue('#calAdd [name=date_au]') === shown(add(2)) && await page.locator('#calAdd input[type=date]').count() === 2 && await page.evaluate(() => [...document.querySelectorAll('#calAdd input[type=date]')].every(i => i.getAttribute('aria-hidden') === 'true')));
     await page.fill('#calAdd [name=date_au]', au(add(20)));
     check('dates: typing DD/MM/YYYY sets the date and refreshes what\'s on', await page.inputValue('#calAdd [name=date]') === add(20) && /Concert/.test(await onDay()), [await page.inputValue('#calAdd [name=date]'), await onDay()]);
     await page.fill('#calAdd [name=date_au]', '31/02/2027');
     check('dates: an impossible date is refused, not guessed', await page.evaluate(() => !document.querySelector('#calAdd [name=date_au]').checkValidity()) && await page.inputValue('#calAdd [name=date]') === '');
     await page.fill('#calAdd [name=date_au]', add(2).slice(8) + '-' + add(2).slice(5, 7) + '-' + add(2).slice(2, 4));
     await page.locator('#calAdd [name=title]').focus();
-    check('dates: D-M-YY is read too and tidied to DD/MM/YYYY', await page.inputValue('#calAdd [name=date]') === add(2) && await page.inputValue('#calAdd [name=date_au]') === au(add(2)), await page.inputValue('#calAdd [name=date_au]'));
-    check('dates: parsing is day first', await page.evaluate(() => [parseAu('3/4/2027'), parseAu('03/04/27'), parseAu('13/13/2027'), parseAu('2027-01-05'), parseAu('')].join('|')) === '2027-04-03|2027-04-03||2027-01-05|');
+    check('dates: D-M-YY is read too and tidied to 16 Oct 2026', await page.inputValue('#calAdd [name=date]') === add(2) && await page.inputValue('#calAdd [name=date_au]') === shown(add(2)), await page.inputValue('#calAdd [name=date_au]'));
+    check('dates: parsing is day first', await page.evaluate(() => [parseAu('3/4/2027'), parseAu('03/04/27'), parseAu('13/13/2027'), parseAu('2027-01-05'), parseAu(''), parseAu('3 Jan 27'), parseAu('3 JAN 2027'), parseAu('21st September 2027'), parseAu('3-jan-27'), parseAu('30 Feb 2027'), parseAu('3 Foo 2027'), auDate('2027-09-03')].join('|')) === '2027-04-03|2027-04-03||2027-01-05||2027-01-03|2027-01-03|2027-09-21|2027-01-03|||3 Sep 2027');
     await page.fill('#calAdd [name=title]', 'Lunch'); await page.fill('#calAdd [name=time]', '12:30pm'); await page.selectOption('#calAdd [name=kind]', 'Catch-up');
     await page.fill('#calAdd [name=who]', 'Sam'); await page.press('#calAdd [name=who]', 'Enter');
     check('people: Sam attached as a chip', (await page.locator('#calAdd .pchips').innerText()).includes('Sam'));
     await page.click('#calAdd button.btn');
-    await page.waitForFunction(() => /Lunch, 12:30pm · Sam/.test(document.querySelector('.wk.open').textContent));
+    await page.waitForFunction(() => /12:30 \(12:30pm\) Lunch · Sam/.test(document.querySelector('.wk.open').textContent));
     let c = writes(w).pop();
     check('add: POST with kind fields and people ids', c.method === 'POST' && c.body[0].title === 'Lunch' && c.body[0].time === '12:30' && c.body[0].type === 'Catch up' && c.body[0].category === 'Social' && c.body[0].people === 'p1' && c.body[0].date === add(2), c.body);
 
@@ -292,11 +298,11 @@ const ready = page => page.waitForSelector('main h1', { timeout: 8000 });
     const busy = await page.evaluate(() => [...document.querySelectorAll('.wk:not(.open) button.dots')].find(b => b.querySelector('i')).dataset.calday);
     await page.click(`.wk:not(.open) button.dots[data-calday="${busy}"]`); await page.waitForSelector('.dayp');
     const dp = await page.locator('.dayp').innerText();
-    check('day panel: a dotted day opens underneath its week with everything in full', await page.locator('.dayp').count() === 1 && /Concert, 7pm|Overseas trip|Pay day|birthday|turns/i.test(dp) && await page.locator(`.cell.sel[data-calday="${busy}"]`).count() === 1, dp);
+    check('day panel: a dotted day opens underneath its week with everything in full', await page.locator('.dayp').count() === 1 && /19:00 \(7pm\) ★ Concert|Overseas trip|Pay day|birthday|turns/i.test(dp) && await page.locator(`.cell.sel[data-calday="${busy}"]`).count() === 1, dp);
     check('day panel: spans the week under its days', await page.evaluate(d => { const p = document.querySelector('.dayp').getBoundingClientRect(), wk = document.querySelector('.dayp').parentElement, cells = [...wk.querySelectorAll('.cell')].map(c => c.getBoundingClientRect()); return Math.abs(p.left - cells[0].left) < 2 && Math.abs(p.right - cells[6].right) < 2 && p.top > cells[0].bottom - 1; }, busy));
     await page.screenshot({ path: path.join(OUT, 'shot-hub-cal-daypanel.png'), fullPage: true });
     await page.click('.dayp [data-addon]');
-    check('day panel: Add on this day fills the form with that date', await page.inputValue('#calAdd [name=date]') === busy && await page.inputValue('#calAdd [name=date_au]') === au(busy));
+    check('day panel: Add on this day fills the form with that date', await page.inputValue('#calAdd [name=date]') === busy && await page.inputValue('#calAdd [name=date_au]') === shown(busy));
     await page.click('.dayp .linkbtn[data-calday]');
     check('day panel: Close hides it', await page.locator('.dayp').count() === 0);
     await page.click(`.wk.open .cell[data-calday="${add(2)}"]`, { position: { x: 60, y: 150 } }); await page.waitForSelector('.dayp');

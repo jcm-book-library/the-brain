@@ -91,7 +91,7 @@ function eventFormHtml(p = {}, id = 'evForm') {
     <label>What<input name="title" required value="${esc(p.title || '')}" autocomplete="off"></label>
     <div class="two"><label>From${dateField('date', p.date || todayIso(), { required: true })}</label>
     <label>To (optional)${dateField('end', p.end_date || '')}</label></div>
-    <div class="two"><label>Time (optional)<input name="time" value="${esc(showTime(p.time) || '')}" autocomplete="off"></label>
+    <div class="two"><label>Time (optional)<input name="time" value="${esc(p.time || '')}" placeholder="19:15" autocomplete="off"></label>
     <label>Kind<select name="kind">${KINDS.map(k => `<option${k === kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
     <div class="ppl"><span class="sub">People</span><span class="pchips">${ids.map(i => `<button type="button" class="chip on" data-unperson="${esc(i)}" aria-label="Remove ${esc(personName(i) || i)}">${esc(personName(i) || i)} ×</button>`).join('')}</span>
       <input name="who" list="peopleList" placeholder="Add a person" aria-label="Add a person" autocomplete="off"><input type="hidden" name="people" value="${esc(ids.join(';'))}"></div>
@@ -172,7 +172,7 @@ views.today = {
     const today = planOn(t).map(p => `<div class="row${p.done ? ' done' : ''}"><input type="checkbox" data-done="${p.row_id}" aria-label="Done: ${esc(p.title)}"${p.done ? ' checked' : ''}>
       <span class="when">${esc(isMulti(p) ? 'All day' : showTime(p.time) || 'Any time')}</span><span class="grow">${hasStar(p.type) ? '★ ' : ''}${esc(p.title)}${peopleNames(p) ? ' · ' + esc(peopleNames(p)) : ''}${p.notes ? `<span class="muted"> · ${esc(p.notes)}</span>` : ''}</span>${tagHtml(tagOf(p))}${!p.done && !isMulti(p) ? `<button type="button" class="linkbtn push" data-push="${p.row_id}" aria-label="Move ${esc(p.title)} to tomorrow"><span class="pl">Tomorrow </span>→</button>` : '<span class="pushgap"></span>'}</div>`)
       .concat(extrasOn(t).map(x => `<div class="row"><span class="tickgap"></span><span class="when">All day</span><span class="grow">${esc(x.label)}</span>${tagHtml(x.tag)}<span class="pushgap"></span></div>`));
-    const six = [1, 2, 3, 4, 5, 6].map(i => { const d = addDays(t, i), items = planOn(d).map(p => (hasStar(p.type) ? '★ ' : '') + p.title + (p.time && !isMulti(p) ? ', ' + showTime(p.time) : '')).concat(extrasOn(d).map(x => x.label));
+    const six = [1, 2, 3, 4, 5, 6].map(i => { const d = addDays(t, i), items = planOn(d).map(timedLabel).concat(extrasOn(d).map(x => x.label));
       return `<div class="day${[0, 6].includes(fromIso(d).getDay()) ? ' wkend' : ''}"><div class="dname">${esc(fmt(d, { weekday: 'short', day: 'numeric' }))}</div>${items.map(x => `<div class="ditem">${esc(x)}</div>`).join('')}</div>`; });
     const end = addDays(t, 120), seen = new Set(), up = [];
     (hub.rows.plan || []).filter(p => p.date && p.date > t && p.date <= end && (hasStar(p.type) || isMulti(p) || p.countdown || plainType(p.type) === 'Travel'))
